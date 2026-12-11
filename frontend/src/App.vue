@@ -40,6 +40,13 @@ function handleRealtimeEvent(event: RealtimeEvent): void {
   if (event.type === 'message.created') {
     list?.appendIncomingMessage(event.payload)
   }
+  else if (event.type === 'message.updated') {
+    list?.updateMessage(event.payload.id, existing => ({
+      ...existing,
+      ...event.payload,
+      status: 'sent',
+    }))
+  }
   else if (event.type === 'message.deleted') {
     list?.removeMessage(event.payload.message_id)
   }

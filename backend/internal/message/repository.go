@@ -19,6 +19,7 @@ type Repository interface {
 	Create(ctx context.Context, msg *Message) error
 	FindByID(ctx context.Context, roomID, messageID uuid.UUID) (*Message, error)
 	ListByRoomCursor(ctx context.Context, roomID uuid.UUID, beforeID *uuid.UUID, limit int) ([]Message, error)
+	UpdateContent(ctx context.Context, roomID, messageID uuid.UUID, content string) (*Message, error)
 	SoftDelete(ctx context.Context, roomID, messageID uuid.UUID) error
 }
 
@@ -59,6 +60,20 @@ func (r *GormRepository) ListByRoomCursor(ctx context.Context, roomID uuid.UUID,
 		return nil, err
 	}
 	return msgs, nil
+}
+
+func (r *GormRepository) UpdateContent(ctx context.Context, roomID, messageID uuid.UUID, content string) (*Message, error) {
+	res := r.db.WithContext(ctx).
+		Model(&Message{}).
+		Where("id = ? AND room_id = ?", messageID, roomID).
+		Update("content", content)
+	if res.Error != nil {
+		return nil, res.Error
+	}
+	if res.RowsAffected == 0 {
+		return nil, ErrMessageNotFound
+	}
+	return r.FindByID(ctx, roomID, messageID)
 }
 
 func (r *GormRepository) SoftDelete(ctx context.Context, roomID, messageID uuid.UUID) error {

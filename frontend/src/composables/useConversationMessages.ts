@@ -4,7 +4,7 @@ import type { CursorData } from '@/types/api'
 import type { ChatMessage, MessageDTO } from '@/types/chat'
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/vue-query'
 import { computed, toValue } from 'vue'
-import { deleteMessage, fetchMessages, sendMessage } from '@/api/messages'
+import { deleteMessage, fetchMessages, sendMessage, updateMessage } from '@/api/messages'
 
 export type MessagesPage = CursorData<ChatMessage>
 export type MessagesInfiniteData = InfiniteData<MessagesPage, string | undefined>
@@ -345,6 +345,83 @@ export function useSendMessage(
           })),
         }
       })
+    },
+  })
+}
+
+export function useUpdateMessage(conversationId: MaybeRefOrGetter<string>) {
+  const queryClient = useQueryClient()
+
+  return useMutation<
+    MessageDTO,
+    Error,
+    { messageId: string; content: string },
+    { previousData: MessagesInfiniteData | undefined; targetConversationId: string }
+  >({
+    mutationFn: ({ messageId, content }) =>
+      updateMessage({
+        conversationId: toValue(conversationId),
+        messageId,
+        content: content.trim(),
+      }),
+    onMutate: async ({ messageId, content }) => {
+      const targetConversationId = toValue(conversationId)
+      const queryKey = messageKeys.conversation(targetConversationId)
+      await queryClient.cancelQueries({ queryKey })
+
+      const previousData = queryClient.getQueryData<MessagesInfiniteData>(queryKey)
+      const trimmed = content.trim()
+      const now = new Date().toISOString()
+
+      queryClient.setQueryData<MessagesInfiniteData>(queryKey, (existing) => {
+        if (!existing) {
+          return existing
+        }
+        return {
+          ...existing,
+          pages: existing.pages.map(page => ({
+            ...page,
+            items: page.items.map(item =>
+              item.id === messageId
+                ? { ...item, content: trimmed, updated_at: now }
+                : item,
+            ),
+          })),
+        }
+      })
+
+      return { previousData, targetConversationId }
+    },
+    onSuccess: (updated, _variables, context) => {
+      if (!context) {
+        return
+      }
+      const queryKey = messageKeys.conversation(context.targetConversationId)
+      queryClient.setQueryData<MessagesInfiniteData>(queryKey, (existing) => {
+        if (!existing) {
+          return existing
+        }
+        return {
+          ...existing,
+          pages: existing.pages.map(page => ({
+            ...page,
+            items: page.items.map(item =>
+              item.id === updated.id
+                ? { ...item, ...updated, status: 'sent' as const }
+                : item,
+            ),
+          })),
+        }
+      })
+    },
+    onError: (_error, _variables, context) => {
+      if (!context) {
+        return
+      }
+      const queryKey = messageKeys.conversation(context.targetConversationId)
+      if (context.previousData !== undefined) {
+        queryClient.setQueryData(queryKey, context.previousData)
+      }
     },
   })
 }
