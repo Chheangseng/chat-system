@@ -1,0 +1,17 @@
+{
+  "name": "chat-system",
+  "private": true,
+  "scripts": {
+    "dev": "concurrently --kill-others-on-fail --names api,ui --prefix-colors cyan,magenta \"npm run api\" \"npm run ui\"",
+    "api": "go -C backend run ./cmd/api",
+    "ui": "pnpm --dir frontend dev",
+    "build": "npm run build:api && npm run build:ui",
+    "build:api": "go -C backend build ./cmd/api",
+    "build:ui": "pnpm --dir frontend build",
+    "test:api": "go -C backend test ./...",
+    "typecheck:ui": "pnpm --dir frontend typecheck"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
