@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ScrollAreaRootProps } from 'reka-ui'
-import type { ComponentPublicInstance, HTMLAttributes } from 'vue'
+import type { HTMLAttributes } from 'vue'
 import { computed, ref } from 'vue'
 import { ScrollAreaCorner, ScrollAreaRoot, ScrollAreaViewport } from 'reka-ui'
 import { cn } from '@/lib/utils'
@@ -13,10 +13,10 @@ const props = defineProps<
   }
 >()
 
-const viewportRef = ref<ComponentPublicInstance | null>(null)
+const viewportRef = ref<InstanceType<typeof ScrollAreaViewport> | null>(null)
 
 const viewportEl = computed<HTMLElement | null>(() => {
-  const el = viewportRef.value?.$el
+  const el = viewportRef.value?.viewportElement
   return el instanceof HTMLElement ? el : null
 })
 

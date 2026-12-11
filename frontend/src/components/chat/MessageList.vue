@@ -3,7 +3,7 @@ import type { ComponentPublicInstance } from 'vue'
 import type { ChatMessage, MessageDTO, SenderProfile } from '@/types/chat'
 import { useVirtualizer } from '@tanstack/vue-virtual'
 import { AlertTriangle, ArrowDown, Loader2, MessageSquare, RefreshCw } from 'lucide-vue-next'
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
@@ -73,13 +73,16 @@ function getViewport(): HTMLElement | null {
   return scrollAreaRef.value?.viewportEl ?? null
 }
 
-const virtualizerOptions = computed(() => ({
-  count: messages.value.length,
-  getScrollElement: getViewport,
-  estimateSize: () => 76,
-  overscan: 10,
-  getItemKey: (index: number) => messages.value[index]?.id ?? index,
-}))
+const virtualizerOptions = computed(() => {
+  const viewport = getViewport()
+  return {
+    count: messages.value.length,
+    getScrollElement: () => viewport,
+    estimateSize: () => 76,
+    overscan: 10,
+    getItemKey: (index: number) => messages.value[index]?.id ?? index,
+  }
+})
 
 const virtualizer = useVirtualizer(virtualizerOptions)
 
@@ -102,6 +105,16 @@ function checkIsNearBottom(viewport: HTMLElement): boolean {
   return distanceFromBottom <= BOTTOM_STICKY_THRESHOLD_PX
 }
 
+function pinToBottomInstant(): void {
+  const viewport = getViewport()
+  if (!viewport) {
+    return
+  }
+  viewport.scrollTop = viewport.scrollHeight
+  isNearBottom.value = true
+  unreadBelowCount.value = 0
+}
+
 async function scrollToBottom(behavior: ScrollBehavior = 'smooth'): Promise<void> {
   await nextTick()
   const count = messages.value.length
@@ -112,18 +125,20 @@ async function scrollToBottom(behavior: ScrollBehavior = 'smooth'): Promise<void
     })
   }
 
-  // Ensure exact bottom alignment after dynamic row measurements settle.
+  // Re-align after dynamic row measurements settle so the latest message sits flush at the bottom.
   requestAnimationFrame(() => {
     const viewport = getViewport()
     if (!viewport) {
       return
     }
-    viewport.scrollTo({
-      top: viewport.scrollHeight,
-      behavior,
-    })
-    isNearBottom.value = true
-    unreadBelowCount.value = 0
+    if (behavior === 'auto') {
+      pinToBottomInstant()
+    }
+    else {
+      viewport.scrollTo({ top: viewport.scrollHeight, behavior: 'smooth' })
+      isNearBottom.value = true
+      unreadBelowCount.value = 0
+    }
   })
 }
 
@@ -145,14 +160,13 @@ async function loadOlderMessages(): Promise<void> {
     await fetchNextPage()
     await nextTick()
 
-    // Preserve the user's exact visual anchor after prepending older items.
+    // Preserve the user's exact visual position after prepending older messages at the top.
     const heightDelta = viewport.scrollHeight - prevScrollHeight
     if (heightDelta > 0) {
       viewport.scrollTop = prevScrollTop + heightDelta
     }
   }
   finally {
-    // Release guard on next frame so the synthetic scrollTop adjustment doesn't re-trigger.
     requestAnimationFrame(() => {
       isPrepending.value = false
     })
@@ -161,7 +175,7 @@ async function loadOlderMessages(): Promise<void> {
 
 function handleScroll(): void {
   const viewport = getViewport()
-  if (!viewport || isPrepending.value) {
+  if (!viewport || isPrepending.value || !hasCompletedInitialScroll.value) {
     return
   }
 
@@ -180,31 +194,61 @@ function handleScroll(): void {
   }
 }
 
-// Attach native scroll listener to Reka UI's ScrollAreaViewport.
+// Bind scroll listener and ResizeObserver to Reka UI's ScrollAreaViewport.
 let boundViewport: HTMLElement | null = null
+let resizeObserver: ResizeObserver | null = null
+
+function cleanupViewportObservers(): void {
+  if (boundViewport) {
+    boundViewport.removeEventListener('scroll', handleScroll)
+    boundViewport = null
+  }
+  if (resizeObserver) {
+    resizeObserver.disconnect()
+    resizeObserver = null
+  }
+}
 
 watch(
   () => scrollAreaRef.value?.viewportEl ?? null,
   (nextViewport) => {
-    if (boundViewport) {
-      boundViewport.removeEventListener('scroll', handleScroll)
+    cleanupViewportObservers()
+    if (!nextViewport) {
+      return
     }
+
     boundViewport = nextViewport
-    if (boundViewport) {
-      boundViewport.addEventListener('scroll', handleScroll, { passive: true })
+    boundViewport.addEventListener('scroll', handleScroll, { passive: true })
+
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => {
+        if (isNearBottom.value && !isPrepending.value && hasCompletedInitialScroll.value) {
+          pinToBottomInstant()
+        }
+      })
+      resizeObserver.observe(boundViewport)
+    }
+
+    if (messages.value.length > 0 && !hasCompletedInitialScroll.value) {
+      hasCompletedInitialScroll.value = true
+      void scrollToBottom('auto')
     }
   },
   { immediate: true },
 )
 
-onBeforeUnmount(() => {
-  if (boundViewport) {
-    boundViewport.removeEventListener('scroll', handleScroll)
-    boundViewport = null
+onMounted(() => {
+  if (messages.value.length > 0 && !hasCompletedInitialScroll.value && getViewport()) {
+    hasCompletedInitialScroll.value = true
+    void scrollToBottom('auto')
   }
 })
 
-// Reset scroll tracking whenever conversation changes.
+onBeforeUnmount(() => {
+  cleanupViewportObservers()
+})
+
+// Reset bottom-anchor state when switching conversations.
 watch(
   () => props.conversationId,
   () => {
@@ -214,7 +258,22 @@ watch(
   },
 )
 
-// React to message list changes: initial scroll-to-bottom & smart auto-scroll on new tail messages.
+// Keep bottom pinned when dynamic row heights settle while the user is already at the bottom.
+watch(
+  totalSize,
+  () => {
+    if (isNearBottom.value && !isPrepending.value && hasCompletedInitialScroll.value) {
+      requestAnimationFrame(() => {
+        if (isNearBottom.value && !isPrepending.value) {
+          pinToBottomInstant()
+        }
+      })
+    }
+  },
+  { flush: 'post' },
+)
+
+// React to message list updates: initial jump to bottom & sticky auto-scroll on new tail messages.
 watch(
   () => {
     const list = messages.value
@@ -231,14 +290,17 @@ watch(
       return
     }
 
-    // Initial conversation load: jump straight to the latest message.
+    // Initial conversation load: anchor immediately at the latest message at the bottom.
     if (!hasCompletedInitialScroll.value) {
+      if (!getViewport()) {
+        return
+      }
       hasCompletedInitialScroll.value = true
       void scrollToBottom('auto')
       return
     }
 
-    // Ignore prepend-only updates where the latest message at the bottom did not change.
+    // Ignore prepend-only updates where the bottom-most message did not change.
     if (isPrepending.value || !next.latestId || next.latestId === prev?.latestId) {
       return
     }
@@ -301,7 +363,6 @@ function shouldShowSenderName(index: number): boolean {
   return !prev || prev.sender_id !== current.sender_id
 }
 
-// Expose imperative hooks for real-time WebSocket integration & parent control.
 defineExpose({
   appendIncomingMessage,
   updateMessage: updateMessageInCache,
@@ -314,7 +375,7 @@ defineExpose({
 <template>
   <TooltipProvider>
     <div class="relative flex h-full min-h-0 flex-col bg-background">
-      <!-- Initial Loading State -->
+      <!-- Initial Loading State (bottom-aligned to match chat flow) -->
       <div
         v-if="isInitialLoading"
         class="flex flex-1 flex-col justify-end gap-4 overflow-hidden p-4"
@@ -375,11 +436,15 @@ defineExpose({
         </div>
       </div>
 
-      <!-- Virtualized Message List -->
+      <!-- Virtualized Bottom-Anchored Message List -->
       <div v-else class="relative min-h-0 flex-1">
-        <ScrollArea ref="scrollAreaRef" class="h-full w-full">
+        <ScrollArea
+          ref="scrollAreaRef"
+          class="h-full w-full"
+          viewport-class="[&>div]:!flex [&>div]:min-h-full [&>div]:flex-col [&>div]:justify-end"
+        >
           <!-- Top History Status / Pagination Header -->
-          <div class="flex items-center justify-center py-3">
+          <div class="flex shrink-0 items-center justify-center py-3">
             <div
               v-if="isFetchingNextPage"
               class="inline-flex items-center gap-2 rounded-full bg-muted px-3 py-1 text-xs text-muted-foreground"
@@ -407,7 +472,7 @@ defineExpose({
 
           <!-- Virtualized Rows Container -->
           <div
-            class="relative w-full pb-4"
+            class="relative w-full shrink-0 pb-4"
             :style="{ height: `${totalSize}px` }"
           >
             <div
