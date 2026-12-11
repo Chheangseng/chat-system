@@ -15,7 +15,7 @@ description: Enforce pagination by default on all collection/list REST API endpo
 
 3. **Standardized Pagination Metadata & Ordering:**
    - Return structured pagination metadata alongside the item list (such as `items`/`data`, `page`/`limit` or `nextCursor`/`hasMore`, and `total`/`totalPages` when appropriate).
-   - Always enforce deterministic ordering (`ORDER BY` on a unique/tie-breaking column such as `id` or creation timestamp + `id`) so pages do not skip or duplicate rows across requests.
+   - Always enforce deterministic ordering (`ORDER BY id DESC` by default, or another unique/tie-breaking column when explicitly specified) so pages do not skip or duplicate rows across requests.
 
 4. **When Unbounded / Non-Paginated Output Is Requested:**
    - If a requirement explicitly asks for all records or an export/stream without standard page limits, do not bypass bounds silently—confirm the requirement, or use a controlled streaming/export mechanism with explicit safeguards and rate/row limits.
