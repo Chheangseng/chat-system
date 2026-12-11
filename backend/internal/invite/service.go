@@ -38,13 +38,13 @@ func (s *Service) SendInvite(ctx context.Context, roomID, inviterID, inviteeID u
 		return nil, err
 	}
 	if inviterID == inviteeID {
-		return nil, apperr.BadRequest("CANNOT_INVITE_SELF", "cannot invite yourself", ErrCannotInviteSelf)
+		return nil, CannotInviteSelf()
 	}
 
 	rm, err := s.roomRepo.FindByID(ctx, roomID)
 	if err != nil {
 		if errors.Is(err, room.ErrRoomNotFound) {
-			return nil, apperr.NotFound("ROOM_NOT_FOUND", "room not found", fmt.Errorf("room %s: %w", roomID, err))
+			return nil, room.RoomNotFound(fmt.Errorf("room %s: %w", roomID, err))
 		}
 		return nil, apperr.Internal("failed to load room", fmt.Errorf("find room %s: %w", roomID, err))
 	}
@@ -52,18 +52,18 @@ func (s *Service) SendInvite(ctx context.Context, roomID, inviterID, inviteeID u
 	inviter, err := s.roomRepo.FindMember(ctx, roomID, inviterID)
 	if err != nil {
 		if errors.Is(err, room.ErrNotRoomMember) {
-			return nil, apperr.Forbidden("NOT_ROOM_MEMBER", "user is not a member of this room", fmt.Errorf("room %s inviter %s: %w", roomID, inviterID, err))
+			return nil, room.NotRoomMember(fmt.Errorf("room %s inviter %s: %w", roomID, inviterID, err))
 		}
 		return nil, apperr.Internal("failed to verify room membership", fmt.Errorf("find member room %s user %s: %w", roomID, inviterID, err))
 	}
 	if inviter.Role != room.RoleOwner {
-		return nil, apperr.Forbidden("NOT_ROOM_OWNER", "only the room owner can perform this action", room.ErrNotRoomOwner)
+		return nil, room.NotRoomOwner(nil)
 	}
 
 	// For 1-on-1 rooms, only the original pair defined by DirectKey is allowed.
 	if rm.Type == room.RoomTypeDirect {
 		if rm.DirectKey == nil || *rm.DirectKey != room.BuildDirectKey(inviterID, inviteeID) {
-			return nil, apperr.BadRequest("DIRECT_ROOM_INVITE_DENIED", "cannot invite a third user to a direct room", ErrDirectRoomInviteDenied)
+			return nil, DirectRoomInviteDenied()
 		}
 	}
 
@@ -72,7 +72,7 @@ func (s *Service) SendInvite(ctx context.Context, roomID, inviterID, inviteeID u
 		return nil, apperr.Internal("failed to verify invitee", fmt.Errorf("check user %s: %w", inviteeID, err))
 	}
 	if !exists {
-		return nil, apperr.NotFound("INVITEE_NOT_FOUND", "invitee user not found", fmt.Errorf("user %s: %w", inviteeID, ErrInviteeNotFound))
+		return nil, InviteeNotFound(fmt.Errorf("user %s: %w", inviteeID, ErrInviteeNotFound))
 	}
 
 	isMember, err := s.roomRepo.IsMember(ctx, roomID, inviteeID)
@@ -80,7 +80,7 @@ func (s *Service) SendInvite(ctx context.Context, roomID, inviterID, inviteeID u
 		return nil, apperr.Internal("failed to check invitee membership", fmt.Errorf("check membership room %s user %s: %w", roomID, inviteeID, err))
 	}
 	if isMember {
-		return nil, apperr.Conflict("ALREADY_ROOM_MEMBER", "user is already a member of this room", ErrAlreadyRoomMember)
+		return nil, AlreadyRoomMember(nil)
 	}
 
 	hasPending, err := s.repo.HasPendingInvite(ctx, roomID, inviteeID)
@@ -88,7 +88,7 @@ func (s *Service) SendInvite(ctx context.Context, roomID, inviterID, inviteeID u
 		return nil, apperr.Internal("failed to check pending invites", fmt.Errorf("check pending invite room %s user %s: %w", roomID, inviteeID, err))
 	}
 	if hasPending {
-		return nil, apperr.Conflict("INVITE_ALREADY_PENDING", "user already has a pending invite to this room", ErrInviteAlreadyPending)
+		return nil, InviteAlreadyPending(nil)
 	}
 
 	inv := &RoomInvite{
@@ -99,7 +99,7 @@ func (s *Service) SendInvite(ctx context.Context, roomID, inviterID, inviteeID u
 	}
 	if err := s.repo.Create(ctx, inv); err != nil {
 		if apperr.IsUniqueViolation(err) {
-			return nil, apperr.Conflict("INVITE_ALREADY_PENDING", "user already has a pending invite to this room", fmt.Errorf("%w: %w", ErrInviteAlreadyPending, err))
+			return nil, InviteAlreadyPending(fmt.Errorf("%w: %w", ErrInviteAlreadyPending, err))
 		}
 		return nil, apperr.Internal("failed to create invite", fmt.Errorf("create invite room %s invitee %s: %w", roomID, inviteeID, err))
 	}
@@ -135,12 +135,12 @@ func (s *Service) ListRoomInvites(ctx context.Context, roomID, actorID uuid.UUID
 	member, err := s.roomRepo.FindMember(ctx, roomID, actorID)
 	if err != nil {
 		if errors.Is(err, room.ErrNotRoomMember) {
-			return nil, apperr.Forbidden("NOT_ROOM_MEMBER", "user is not a member of this room", fmt.Errorf("room %s user %s: %w", roomID, actorID, err))
+			return nil, room.NotRoomMember(fmt.Errorf("room %s user %s: %w", roomID, actorID, err))
 		}
 		return nil, apperr.Internal("failed to verify room membership", fmt.Errorf("find member room %s user %s: %w", roomID, actorID, err))
 	}
 	if member.Role != room.RoleOwner {
-		return nil, apperr.Forbidden("NOT_ROOM_OWNER", "only the room owner can perform this action", room.ErrNotRoomOwner)
+		return nil, room.NotRoomOwner(nil)
 	}
 
 	invites, err := s.repo.ListByRoom(ctx, roomID)
@@ -162,15 +162,15 @@ func (s *Service) AcceptInvite(ctx context.Context, inviteID, userID uuid.UUID) 
 	inv, err := s.repo.FindByID(ctx, inviteID)
 	if err != nil {
 		if errors.Is(err, ErrInviteNotFound) {
-			return nil, apperr.NotFound("INVITE_NOT_FOUND", "invite not found", fmt.Errorf("invite %s: %w", inviteID, err))
+			return nil, InviteNotFound(fmt.Errorf("invite %s: %w", inviteID, err))
 		}
 		return nil, apperr.Internal("failed to load invite", fmt.Errorf("find invite %s: %w", inviteID, err))
 	}
 	if inv.InviteeID != userID {
-		return nil, apperr.Forbidden("NOT_INVITE_RECIPIENT", "only the invitee can respond to this invite", ErrNotInviteRecipient)
+		return nil, NotInviteRecipient()
 	}
 	if inv.Status != StatusPending {
-		return nil, apperr.BadRequest("INVITE_NOT_PENDING", "invite is no longer pending", ErrInviteNotPending)
+		return nil, InviteNotPending()
 	}
 
 	now := time.Now().UTC()
@@ -192,7 +192,7 @@ func (s *Service) AcceptInvite(ctx context.Context, inviteID, userID uuid.UUID) 
 	})
 	if err != nil {
 		if apperr.IsUniqueViolation(err) {
-			return nil, apperr.Conflict("ALREADY_ROOM_MEMBER", "user is already a member of this room", fmt.Errorf("%w: %w", ErrAlreadyRoomMember, err))
+			return nil, AlreadyRoomMember(fmt.Errorf("%w: %w", ErrAlreadyRoomMember, err))
 		}
 		return nil, apperr.Internal("failed to accept invite", fmt.Errorf("accept invite %s user %s: %w", inviteID, userID, err))
 	}
@@ -214,15 +214,15 @@ func (s *Service) DeclineInvite(ctx context.Context, inviteID, userID uuid.UUID)
 	inv, err := s.repo.FindByID(ctx, inviteID)
 	if err != nil {
 		if errors.Is(err, ErrInviteNotFound) {
-			return nil, apperr.NotFound("INVITE_NOT_FOUND", "invite not found", fmt.Errorf("invite %s: %w", inviteID, err))
+			return nil, InviteNotFound(fmt.Errorf("invite %s: %w", inviteID, err))
 		}
 		return nil, apperr.Internal("failed to load invite", fmt.Errorf("find invite %s: %w", inviteID, err))
 	}
 	if inv.InviteeID != userID {
-		return nil, apperr.Forbidden("NOT_INVITE_RECIPIENT", "only the invitee can respond to this invite", ErrNotInviteRecipient)
+		return nil, NotInviteRecipient()
 	}
 	if inv.Status != StatusPending {
-		return nil, apperr.BadRequest("INVITE_NOT_PENDING", "invite is no longer pending", ErrInviteNotPending)
+		return nil, InviteNotPending()
 	}
 
 	now := time.Now().UTC()
@@ -245,7 +245,7 @@ func (s *Service) RevokeInvite(ctx context.Context, inviteID, actorID uuid.UUID)
 	inv, err := s.repo.FindByID(ctx, inviteID)
 	if err != nil {
 		if errors.Is(err, ErrInviteNotFound) {
-			return nil, apperr.NotFound("INVITE_NOT_FOUND", "invite not found", fmt.Errorf("invite %s: %w", inviteID, err))
+			return nil, InviteNotFound(fmt.Errorf("invite %s: %w", inviteID, err))
 		}
 		return nil, apperr.Internal("failed to load invite", fmt.Errorf("find invite %s: %w", inviteID, err))
 	}
@@ -253,15 +253,15 @@ func (s *Service) RevokeInvite(ctx context.Context, inviteID, actorID uuid.UUID)
 	member, err := s.roomRepo.FindMember(ctx, inv.RoomID, actorID)
 	if err != nil {
 		if errors.Is(err, room.ErrNotRoomMember) {
-			return nil, apperr.Forbidden("NOT_ROOM_MEMBER", "user is not a member of this room", fmt.Errorf("room %s actor %s: %w", inv.RoomID, actorID, err))
+			return nil, room.NotRoomMember(fmt.Errorf("room %s actor %s: %w", inv.RoomID, actorID, err))
 		}
 		return nil, apperr.Internal("failed to verify room membership", fmt.Errorf("find member room %s user %s: %w", inv.RoomID, actorID, err))
 	}
 	if member.Role != room.RoleOwner {
-		return nil, apperr.Forbidden("NOT_ROOM_OWNER", "only the room owner can perform this action", room.ErrNotRoomOwner)
+		return nil, room.NotRoomOwner(nil)
 	}
 	if inv.Status != StatusPending {
-		return nil, apperr.BadRequest("INVITE_NOT_PENDING", "invite is no longer pending", ErrInviteNotPending)
+		return nil, InviteNotPending()
 	}
 
 	now := time.Now().UTC()

@@ -42,7 +42,7 @@ func (s *Service) CreateDirectRoom(ctx context.Context, creatorID, targetUserID 
 		return nil, err
 	}
 	if creatorID == targetUserID {
-		return nil, apperr.BadRequest("CANNOT_CHAT_WITH_SELF", "cannot create a direct room with yourself", ErrCannotChatWithSelf)
+		return nil, CannotChatWithSelf()
 	}
 
 	exists, err := s.userChecker.Exists(ctx, targetUserID)
@@ -50,12 +50,12 @@ func (s *Service) CreateDirectRoom(ctx context.Context, creatorID, targetUserID 
 		return nil, apperr.Internal("failed to verify target user", fmt.Errorf("check user %s: %w", targetUserID, err))
 	}
 	if !exists {
-		return nil, apperr.NotFound("TARGET_USER_NOT_FOUND", "target user not found", fmt.Errorf("user %s: %w", targetUserID, ErrTargetUserNotFound))
+		return nil, TargetUserNotFound(fmt.Errorf("user %s: %w", targetUserID, ErrTargetUserNotFound))
 	}
 
 	directKey := BuildDirectKey(creatorID, targetUserID)
 	if _, err := s.repo.FindDirectByKey(ctx, directKey); err == nil {
-		return nil, apperr.Conflict("DIRECT_ROOM_EXISTS", "direct room already exists between these users", ErrDirectRoomExists)
+		return nil, DirectRoomExists(nil)
 	} else if !errors.Is(err, ErrRoomNotFound) {
 		return nil, apperr.Internal("failed to check existing direct room", fmt.Errorf("find direct room %s: %w", directKey, err))
 	}
@@ -87,7 +87,7 @@ func (s *Service) CreateDirectRoom(ctx context.Context, creatorID, targetUserID 
 	})
 	if err != nil {
 		if apperr.IsUniqueViolation(err) {
-			return nil, apperr.Conflict("DIRECT_ROOM_EXISTS", "direct room already exists between these users", fmt.Errorf("%w: %w", ErrDirectRoomExists, err))
+			return nil, DirectRoomExists(fmt.Errorf("%w: %w", ErrDirectRoomExists, err))
 		}
 		return nil, apperr.Internal("failed to create direct room", fmt.Errorf("create direct room (%s, %s): %w", creatorID, targetUserID, err))
 	}
@@ -122,7 +122,7 @@ func (s *Service) CreateGroupRoom(ctx context.Context, creatorID uuid.UUID, req 
 			return nil, apperr.Internal("failed to verify invitee", fmt.Errorf("check user %s: %w", id, err))
 		}
 		if !exists {
-			return nil, apperr.NotFound("TARGET_USER_NOT_FOUND", "target user not found", fmt.Errorf("user %s: %w", id, ErrTargetUserNotFound))
+			return nil, TargetUserNotFound(fmt.Errorf("user %s: %w", id, ErrTargetUserNotFound))
 		}
 		seen[id] = struct{}{}
 		invitees = append(invitees, id)
@@ -200,13 +200,13 @@ func (s *Service) GetRoom(ctx context.Context, roomID, userID uuid.UUID) (*RoomR
 		return nil, apperr.Internal("failed to verify room membership", fmt.Errorf("check membership room %s user %s: %w", roomID, userID, err))
 	}
 	if !isMember {
-		return nil, apperr.Forbidden("NOT_ROOM_MEMBER", "user is not a member of this room", fmt.Errorf("room %s user %s: %w", roomID, userID, ErrNotRoomMember))
+		return nil, NotRoomMember(fmt.Errorf("room %s user %s: %w", roomID, userID, ErrNotRoomMember))
 	}
 
 	rm, err := s.repo.FindByIDWithMembers(ctx, roomID)
 	if err != nil {
 		if errors.Is(err, ErrRoomNotFound) {
-			return nil, apperr.NotFound("ROOM_NOT_FOUND", "room not found", fmt.Errorf("room %s: %w", roomID, err))
+			return nil, RoomNotFound(fmt.Errorf("room %s: %w", roomID, err))
 		}
 		return nil, apperr.Internal("failed to load room", fmt.Errorf("find room %s: %w", roomID, err))
 	}
@@ -222,17 +222,17 @@ func (s *Service) LeaveRoom(ctx context.Context, roomID, userID uuid.UUID) error
 	member, err := s.repo.FindMember(ctx, roomID, userID)
 	if err != nil {
 		if errors.Is(err, ErrNotRoomMember) {
-			return apperr.Forbidden("NOT_ROOM_MEMBER", "user is not a member of this room", fmt.Errorf("room %s user %s: %w", roomID, userID, err))
+			return NotRoomMember(fmt.Errorf("room %s user %s: %w", roomID, userID, err))
 		}
 		return apperr.Internal("failed to load membership", fmt.Errorf("find member room %s user %s: %w", roomID, userID, err))
 	}
 	if member.Role == RoleOwner {
-		return apperr.BadRequest("OWNER_CANNOT_LEAVE", "room owner cannot leave the room", ErrOwnerCannotLeave)
+		return OwnerCannotLeave()
 	}
 
 	if err := s.repo.RemoveMember(ctx, roomID, userID); err != nil {
 		if errors.Is(err, ErrTargetNotRoomMember) {
-			return apperr.NotFound("TARGET_NOT_ROOM_MEMBER", "user is not a member of this room", fmt.Errorf("room %s user %s: %w", roomID, userID, err))
+			return TargetNotRoomMember(fmt.Errorf("room %s user %s: %w", roomID, userID, err))
 		}
 		return apperr.Internal("failed to leave room", fmt.Errorf("remove member room %s user %s: %w", roomID, userID, err))
 	}
@@ -256,31 +256,31 @@ func (s *Service) RemoveMember(ctx context.Context, roomID, actorID, targetUserI
 	rm, err := s.repo.FindByID(ctx, roomID)
 	if err != nil {
 		if errors.Is(err, ErrRoomNotFound) {
-			return apperr.NotFound("ROOM_NOT_FOUND", "room not found", fmt.Errorf("room %s: %w", roomID, err))
+			return RoomNotFound(fmt.Errorf("room %s: %w", roomID, err))
 		}
 		return apperr.Internal("failed to load room", fmt.Errorf("find room %s: %w", roomID, err))
 	}
 	if rm.Type == RoomTypeDirect {
-		return apperr.BadRequest("CANNOT_REMOVE_IN_DIRECT", "cannot remove members from a direct room", ErrCannotRemoveInDirect)
+		return CannotRemoveInDirect()
 	}
 
 	actor, err := s.repo.FindMember(ctx, roomID, actorID)
 	if err != nil {
 		if errors.Is(err, ErrNotRoomMember) {
-			return apperr.Forbidden("NOT_ROOM_MEMBER", "user is not a member of this room", fmt.Errorf("room %s actor %s: %w", roomID, actorID, err))
+			return NotRoomMember(fmt.Errorf("room %s actor %s: %w", roomID, actorID, err))
 		}
 		return apperr.Internal("failed to load membership", fmt.Errorf("find actor room %s user %s: %w", roomID, actorID, err))
 	}
 	if actor.Role != RoleOwner {
-		return apperr.Forbidden("NOT_ROOM_OWNER", "only the room owner can perform this action", ErrNotRoomOwner)
+		return NotRoomOwner(nil)
 	}
 	if actorID == targetUserID {
-		return apperr.BadRequest("CANNOT_REMOVE_OWNER", "cannot remove the room owner", ErrCannotRemoveOwner)
+		return CannotRemoveOwner()
 	}
 
 	if err := s.repo.RemoveMember(ctx, roomID, targetUserID); err != nil {
 		if errors.Is(err, ErrTargetNotRoomMember) {
-			return apperr.NotFound("TARGET_NOT_ROOM_MEMBER", "target user is not a member of this room", fmt.Errorf("room %s target %s: %w", roomID, targetUserID, err))
+			return TargetNotRoomMember(fmt.Errorf("room %s target %s: %w", roomID, targetUserID, err))
 		}
 		return apperr.Internal("failed to remove member", fmt.Errorf("remove member room %s target %s: %w", roomID, targetUserID, err))
 	}

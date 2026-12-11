@@ -3,7 +3,6 @@ package httpx
 import (
 	"strings"
 
-	"github.com/Chheangseng/chat-system/backend/internal/platform/apperr"
 	"github.com/Chheangseng/chat-system/backend/internal/platform/auth"
 	"github.com/Chheangseng/chat-system/backend/internal/platform/model"
 	"github.com/gin-gonic/gin"
@@ -19,14 +18,14 @@ func AuthMiddleware(jwtManager *auth.JWTManager) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		token := extractBearerToken(c.GetHeader("Authorization"))
 		if token == "" {
-			_ = c.Error(apperr.Unauthorized("MISSING_TOKEN", "missing authorization token", nil))
+			_ = c.Error(auth.MissingToken())
 			c.Abort()
 			return
 		}
 
 		claims, err := jwtManager.Verify(token)
 		if err != nil {
-			_ = c.Error(apperr.Unauthorized("INVALID_TOKEN", "invalid or expired token", err))
+			_ = c.Error(auth.InvalidToken(err))
 			c.Abort()
 			return
 		}

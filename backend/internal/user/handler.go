@@ -1,7 +1,7 @@
 package user
 
 import (
-	"github.com/Chheangseng/chat-system/backend/internal/platform/apperr"
+	"github.com/Chheangseng/chat-system/backend/internal/platform/auth"
 	"github.com/Chheangseng/chat-system/backend/internal/platform/httpx"
 	"github.com/gin-gonic/gin"
 )
@@ -49,7 +49,7 @@ func (h *Handler) Login(c *gin.Context) {
 func (h *Handler) Me(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
-		_ = c.Error(apperr.Unauthorized("UNAUTHORIZED", "unauthorized", nil))
+		_ = c.Error(auth.Unauthorized())
 		return
 	}
 

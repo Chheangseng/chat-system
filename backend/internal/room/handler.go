@@ -1,7 +1,7 @@
 package room
 
 import (
-	"github.com/Chheangseng/chat-system/backend/internal/platform/apperr"
+	"github.com/Chheangseng/chat-system/backend/internal/platform/auth"
 	"github.com/Chheangseng/chat-system/backend/internal/platform/httpx"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -18,7 +18,7 @@ func NewHandler(service *Service) *Handler {
 func (h *Handler) CreateDirect(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
-		_ = c.Error(apperr.Unauthorized("UNAUTHORIZED", "unauthorized", nil))
+		_ = c.Error(auth.Unauthorized())
 		return
 	}
 
@@ -39,7 +39,7 @@ func (h *Handler) CreateDirect(c *gin.Context) {
 func (h *Handler) CreateGroup(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
-		_ = c.Error(apperr.Unauthorized("UNAUTHORIZED", "unauthorized", nil))
+		_ = c.Error(auth.Unauthorized())
 		return
 	}
 
@@ -60,7 +60,7 @@ func (h *Handler) CreateGroup(c *gin.Context) {
 func (h *Handler) ListMyRooms(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
-		_ = c.Error(apperr.Unauthorized("UNAUTHORIZED", "unauthorized", nil))
+		_ = c.Error(auth.Unauthorized())
 		return
 	}
 
@@ -75,13 +75,13 @@ func (h *Handler) ListMyRooms(c *gin.Context) {
 func (h *Handler) GetRoom(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
-		_ = c.Error(apperr.Unauthorized("UNAUTHORIZED", "unauthorized", nil))
+		_ = c.Error(auth.Unauthorized())
 		return
 	}
 
 	roomID, err := uuid.Parse(c.Param("roomId"))
 	if err != nil {
-		_ = c.Error(apperr.BadRequest("INVALID_ROOM_ID", "invalid roomId", err))
+		_ = c.Error(InvalidRoomID(err))
 		return
 	}
 
@@ -96,13 +96,13 @@ func (h *Handler) GetRoom(c *gin.Context) {
 func (h *Handler) LeaveRoom(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
-		_ = c.Error(apperr.Unauthorized("UNAUTHORIZED", "unauthorized", nil))
+		_ = c.Error(auth.Unauthorized())
 		return
 	}
 
 	roomID, err := uuid.Parse(c.Param("roomId"))
 	if err != nil {
-		_ = c.Error(apperr.BadRequest("INVALID_ROOM_ID", "invalid roomId", err))
+		_ = c.Error(InvalidRoomID(err))
 		return
 	}
 
@@ -116,19 +116,19 @@ func (h *Handler) LeaveRoom(c *gin.Context) {
 func (h *Handler) RemoveMember(c *gin.Context) {
 	actorID, ok := httpx.CurrentUserID(c)
 	if !ok {
-		_ = c.Error(apperr.Unauthorized("UNAUTHORIZED", "unauthorized", nil))
+		_ = c.Error(auth.Unauthorized())
 		return
 	}
 
 	roomID, err := uuid.Parse(c.Param("roomId"))
 	if err != nil {
-		_ = c.Error(apperr.BadRequest("INVALID_ROOM_ID", "invalid roomId", err))
+		_ = c.Error(InvalidRoomID(err))
 		return
 	}
 
 	targetUserID, err := uuid.Parse(c.Param("userId"))
 	if err != nil {
-		_ = c.Error(apperr.BadRequest("INVALID_USER_ID", "invalid userId", err))
+		_ = c.Error(InvalidUserID(err))
 		return
 	}
 

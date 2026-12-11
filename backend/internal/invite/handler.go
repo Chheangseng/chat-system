@@ -1,8 +1,9 @@
 package invite
 
 import (
-	"github.com/Chheangseng/chat-system/backend/internal/platform/apperr"
+	"github.com/Chheangseng/chat-system/backend/internal/platform/auth"
 	"github.com/Chheangseng/chat-system/backend/internal/platform/httpx"
+	"github.com/Chheangseng/chat-system/backend/internal/room"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
@@ -18,13 +19,13 @@ func NewHandler(service *Service) *Handler {
 func (h *Handler) SendInvite(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
-		_ = c.Error(apperr.Unauthorized("UNAUTHORIZED", "unauthorized", nil))
+		_ = c.Error(auth.Unauthorized())
 		return
 	}
 
 	roomID, err := uuid.Parse(c.Param("roomId"))
 	if err != nil {
-		_ = c.Error(apperr.BadRequest("INVALID_ROOM_ID", "invalid roomId", err))
+		_ = c.Error(room.InvalidRoomID(err))
 		return
 	}
 
@@ -45,13 +46,13 @@ func (h *Handler) SendInvite(c *gin.Context) {
 func (h *Handler) ListRoomInvites(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
-		_ = c.Error(apperr.Unauthorized("UNAUTHORIZED", "unauthorized", nil))
+		_ = c.Error(auth.Unauthorized())
 		return
 	}
 
 	roomID, err := uuid.Parse(c.Param("roomId"))
 	if err != nil {
-		_ = c.Error(apperr.BadRequest("INVALID_ROOM_ID", "invalid roomId", err))
+		_ = c.Error(room.InvalidRoomID(err))
 		return
 	}
 
@@ -66,7 +67,7 @@ func (h *Handler) ListRoomInvites(c *gin.Context) {
 func (h *Handler) ListMyPendingInvites(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
-		_ = c.Error(apperr.Unauthorized("UNAUTHORIZED", "unauthorized", nil))
+		_ = c.Error(auth.Unauthorized())
 		return
 	}
 
@@ -81,13 +82,13 @@ func (h *Handler) ListMyPendingInvites(c *gin.Context) {
 func (h *Handler) AcceptInvite(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
-		_ = c.Error(apperr.Unauthorized("UNAUTHORIZED", "unauthorized", nil))
+		_ = c.Error(auth.Unauthorized())
 		return
 	}
 
 	inviteID, err := uuid.Parse(c.Param("inviteId"))
 	if err != nil {
-		_ = c.Error(apperr.BadRequest("INVALID_INVITE_ID", "invalid inviteId", err))
+		_ = c.Error(InvalidInviteID(err))
 		return
 	}
 
@@ -102,13 +103,13 @@ func (h *Handler) AcceptInvite(c *gin.Context) {
 func (h *Handler) DeclineInvite(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
-		_ = c.Error(apperr.Unauthorized("UNAUTHORIZED", "unauthorized", nil))
+		_ = c.Error(auth.Unauthorized())
 		return
 	}
 
 	inviteID, err := uuid.Parse(c.Param("inviteId"))
 	if err != nil {
-		_ = c.Error(apperr.BadRequest("INVALID_INVITE_ID", "invalid inviteId", err))
+		_ = c.Error(InvalidInviteID(err))
 		return
 	}
 
@@ -123,13 +124,13 @@ func (h *Handler) DeclineInvite(c *gin.Context) {
 func (h *Handler) RevokeInvite(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
-		_ = c.Error(apperr.Unauthorized("UNAUTHORIZED", "unauthorized", nil))
+		_ = c.Error(auth.Unauthorized())
 		return
 	}
 
 	inviteID, err := uuid.Parse(c.Param("inviteId"))
 	if err != nil {
-		_ = c.Error(apperr.BadRequest("INVALID_INVITE_ID", "invalid inviteId", err))
+		_ = c.Error(InvalidInviteID(err))
 		return
 	}
 

@@ -3,8 +3,9 @@ package message
 import (
 	"strconv"
 
-	"github.com/Chheangseng/chat-system/backend/internal/platform/apperr"
+	"github.com/Chheangseng/chat-system/backend/internal/platform/auth"
 	"github.com/Chheangseng/chat-system/backend/internal/platform/httpx"
+	"github.com/Chheangseng/chat-system/backend/internal/room"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
@@ -20,13 +21,13 @@ func NewHandler(service *Service) *Handler {
 func (h *Handler) SendMessage(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
-		_ = c.Error(apperr.Unauthorized("UNAUTHORIZED", "unauthorized", nil))
+		_ = c.Error(auth.Unauthorized())
 		return
 	}
 
 	roomID, err := uuid.Parse(c.Param("roomId"))
 	if err != nil {
-		_ = c.Error(apperr.BadRequest("INVALID_ROOM_ID", "invalid roomId", err))
+		_ = c.Error(room.InvalidRoomID(err))
 		return
 	}
 
@@ -47,13 +48,13 @@ func (h *Handler) SendMessage(c *gin.Context) {
 func (h *Handler) ListMessages(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
-		_ = c.Error(apperr.Unauthorized("UNAUTHORIZED", "unauthorized", nil))
+		_ = c.Error(auth.Unauthorized())
 		return
 	}
 
 	roomID, err := uuid.Parse(c.Param("roomId"))
 	if err != nil {
-		_ = c.Error(apperr.BadRequest("INVALID_ROOM_ID", "invalid roomId", err))
+		_ = c.Error(room.InvalidRoomID(err))
 		return
 	}
 
@@ -61,7 +62,7 @@ func (h *Handler) ListMessages(c *gin.Context) {
 	if beforeStr := c.Query("before"); beforeStr != "" {
 		parsed, err := uuid.Parse(beforeStr)
 		if err != nil {
-			_ = c.Error(apperr.BadRequest("INVALID_CURSOR", "invalid before cursor UUID", err))
+			_ = c.Error(InvalidCursor(err))
 			return
 		}
 		beforeID = &parsed
@@ -71,7 +72,7 @@ func (h *Handler) ListMessages(c *gin.Context) {
 	if limitStr := c.Query("limit"); limitStr != "" {
 		parsed, err := strconv.Atoi(limitStr)
 		if err != nil || parsed <= 0 {
-			_ = c.Error(apperr.BadRequest("INVALID_LIMIT", "invalid limit", err))
+			_ = c.Error(InvalidLimit(err))
 			return
 		}
 		limit = parsed
@@ -97,19 +98,19 @@ func (h *Handler) ListMessages(c *gin.Context) {
 func (h *Handler) DeleteMessage(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
-		_ = c.Error(apperr.Unauthorized("UNAUTHORIZED", "unauthorized", nil))
+		_ = c.Error(auth.Unauthorized())
 		return
 	}
 
 	roomID, err := uuid.Parse(c.Param("roomId"))
 	if err != nil {
-		_ = c.Error(apperr.BadRequest("INVALID_ROOM_ID", "invalid roomId", err))
+		_ = c.Error(room.InvalidRoomID(err))
 		return
 	}
 
 	messageID, err := uuid.Parse(c.Param("messageId"))
 	if err != nil {
-		_ = c.Error(apperr.BadRequest("INVALID_MESSAGE_ID", "invalid messageId", err))
+		_ = c.Error(InvalidMessageID(err))
 		return
 	}
 

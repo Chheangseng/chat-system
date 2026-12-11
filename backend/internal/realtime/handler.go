@@ -3,7 +3,6 @@ package realtime
 import (
 	"net/http"
 
-	"github.com/Chheangseng/chat-system/backend/internal/platform/apperr"
 	"github.com/Chheangseng/chat-system/backend/internal/platform/auth"
 	"github.com/Chheangseng/chat-system/backend/internal/platform/httpx"
 	"github.com/gin-gonic/gin"
@@ -35,13 +34,13 @@ func NewHandler(hub *Hub, jwtManager *auth.JWTManager, sender MessageSender) *Ha
 func (h *Handler) ServeWS(c *gin.Context) {
 	token := httpx.ExtractTokenFromRequest(c)
 	if token == "" {
-		_ = c.Error(apperr.Unauthorized("MISSING_TOKEN", "missing authorization token", nil))
+		_ = c.Error(auth.MissingToken())
 		return
 	}
 
 	claims, err := h.jwtManager.Verify(token)
 	if err != nil {
-		_ = c.Error(apperr.Unauthorized("INVALID_TOKEN", "invalid or expired token", err))
+		_ = c.Error(auth.InvalidToken(err))
 		return
 	}
 

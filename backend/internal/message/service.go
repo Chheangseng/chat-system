@@ -55,10 +55,10 @@ func (s *Service) SendMessage(ctx context.Context, roomID, senderID uuid.UUID, c
 
 	trimmed := strings.TrimSpace(content)
 	if trimmed == "" {
-		return nil, apperr.BadRequest("EMPTY_MESSAGE", "message content cannot be empty", ErrEmptyMessage)
+		return nil, EmptyMessage()
 	}
 	if utf8.RuneCountInString(trimmed) > MaxContentLength {
-		return nil, apperr.BadRequest("MESSAGE_TOO_LONG", "message content exceeds 4000 characters", ErrMessageTooLong)
+		return nil, MessageTooLong()
 	}
 
 	isMember, err := s.rooms.IsMember(ctx, roomID, senderID)
@@ -66,7 +66,7 @@ func (s *Service) SendMessage(ctx context.Context, roomID, senderID uuid.UUID, c
 		return nil, apperr.Internal("failed to verify room membership", fmt.Errorf("check membership room %s user %s: %w", roomID, senderID, err))
 	}
 	if !isMember {
-		return nil, apperr.Forbidden("NOT_ROOM_MEMBER", "user is not a member of this room", fmt.Errorf("room %s user %s: %w", roomID, senderID, room.ErrNotRoomMember))
+		return nil, room.NotRoomMember(fmt.Errorf("room %s user %s: %w", roomID, senderID, room.ErrNotRoomMember))
 	}
 
 	msg := &Message{
@@ -104,7 +104,7 @@ func (s *Service) ListMessages(ctx context.Context, roomID, userID uuid.UUID, be
 		return nil, apperr.Internal("failed to verify room membership", fmt.Errorf("check membership room %s user %s: %w", roomID, userID, err))
 	}
 	if !isMember {
-		return nil, apperr.Forbidden("NOT_ROOM_MEMBER", "user is not a member of this room", fmt.Errorf("room %s user %s: %w", roomID, userID, room.ErrNotRoomMember))
+		return nil, room.NotRoomMember(fmt.Errorf("room %s user %s: %w", roomID, userID, room.ErrNotRoomMember))
 	}
 
 	clamped := ClampLimit(limit)
@@ -146,23 +146,23 @@ func (s *Service) DeleteMessage(ctx context.Context, roomID, messageID, actorID 
 		return apperr.Internal("failed to verify room membership", fmt.Errorf("check membership room %s user %s: %w", roomID, actorID, err))
 	}
 	if !isMember {
-		return apperr.Forbidden("NOT_ROOM_MEMBER", "user is not a member of this room", fmt.Errorf("room %s user %s: %w", roomID, actorID, room.ErrNotRoomMember))
+		return room.NotRoomMember(fmt.Errorf("room %s user %s: %w", roomID, actorID, room.ErrNotRoomMember))
 	}
 
 	msg, err := s.repo.FindByID(ctx, roomID, messageID)
 	if err != nil {
 		if errors.Is(err, ErrMessageNotFound) {
-			return apperr.NotFound("MESSAGE_NOT_FOUND", "message not found", fmt.Errorf("room %s message %s: %w", roomID, messageID, err))
+			return MessageNotFound(fmt.Errorf("room %s message %s: %w", roomID, messageID, err))
 		}
 		return apperr.Internal("failed to load message", fmt.Errorf("find message %s: %w", messageID, err))
 	}
 	if msg.SenderID != actorID {
-		return apperr.Forbidden("NOT_MESSAGE_SENDER", "only the message sender can delete this message", ErrNotMessageSender)
+		return NotMessageSender()
 	}
 
 	if err := s.repo.SoftDelete(ctx, roomID, messageID); err != nil {
 		if errors.Is(err, ErrMessageNotFound) {
-			return apperr.NotFound("MESSAGE_NOT_FOUND", "message not found", fmt.Errorf("room %s message %s: %w", roomID, messageID, err))
+			return MessageNotFound(fmt.Errorf("room %s message %s: %w", roomID, messageID, err))
 		}
 		return apperr.Internal("failed to delete message", fmt.Errorf("delete message %s: %w", messageID, err))
 	}

@@ -1,0 +1,30 @@
+package user
+
+import "github.com/Chheangseng/chat-system/backend/internal/platform/apperr"
+
+const (
+	CodeUserNotFound       = "USER_NOT_FOUND"
+	CodeUserAlreadyExists  = "USER_ALREADY_EXISTS"
+	CodeInvalidCredentials = "USER_INVALID_CREDENTIALS"
+)
+
+func UserNotFound(cause error) *apperr.AppError {
+	if cause == nil {
+		cause = ErrUserNotFound
+	}
+	return apperr.NotFound(CodeUserNotFound, "user not found", cause)
+}
+
+func UserAlreadyExists(cause error) *apperr.AppError {
+	if cause == nil {
+		cause = ErrUserAlreadyExists
+	}
+	return apperr.Conflict(CodeUserAlreadyExists, "username or email already exists", cause)
+}
+
+func InvalidCredentials(cause error) *apperr.AppError {
+	if cause == nil {
+		cause = ErrInvalidCredentials
+	}
+	return apperr.Unauthorized(CodeInvalidCredentials, "invalid credentials", cause)
+}

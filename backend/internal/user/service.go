@@ -36,7 +36,7 @@ func (s *Service) Register(ctx context.Context, req RegisterRequest) (*AuthRespo
 		return nil, apperr.Internal("failed to register user", fmt.Errorf("check user existence (%s): %w", email, err))
 	}
 	if exists {
-		return nil, apperr.Conflict("USER_ALREADY_EXISTS", "username or email already exists", ErrUserAlreadyExists)
+		return nil, UserAlreadyExists(nil)
 	}
 
 	hash, err := auth.HashPassword(req.Password)
@@ -51,7 +51,7 @@ func (s *Service) Register(ctx context.Context, req RegisterRequest) (*AuthRespo
 	}
 	if err := s.repo.Create(ctx, u); err != nil {
 		if apperr.IsUniqueViolation(err) {
-			return nil, apperr.Conflict("USER_ALREADY_EXISTS", "username or email already exists", fmt.Errorf("%w: %w", ErrUserAlreadyExists, err))
+			return nil, UserAlreadyExists(fmt.Errorf("%w: %w", ErrUserAlreadyExists, err))
 		}
 		return nil, apperr.Internal("failed to register user", fmt.Errorf("create user (%s): %w", email, err))
 	}
@@ -80,13 +80,13 @@ func (s *Service) Login(ctx context.Context, req LoginRequest) (*AuthResponse, e
 	u, err := s.repo.FindByIdentifier(ctx, identifier)
 	if err != nil {
 		if errors.Is(err, ErrUserNotFound) {
-			return nil, apperr.Unauthorized("INVALID_CREDENTIALS", "invalid credentials", ErrInvalidCredentials)
+			return nil, InvalidCredentials(nil)
 		}
 		return nil, apperr.Internal("failed to login", fmt.Errorf("find user by identifier: %w", err))
 	}
 
 	if !auth.ComparePassword(u.PasswordHash, req.Password) {
-		return nil, apperr.Unauthorized("INVALID_CREDENTIALS", "invalid credentials", ErrInvalidCredentials)
+		return nil, InvalidCredentials(nil)
 	}
 
 	token, err := s.jwtManager.Generate(u.ID, u.Username)
@@ -108,7 +108,7 @@ func (s *Service) GetByID(ctx context.Context, id uuid.UUID) (*UserResponse, err
 	u, err := s.repo.FindByID(ctx, id)
 	if err != nil {
 		if errors.Is(err, ErrUserNotFound) {
-			return nil, apperr.NotFound("USER_NOT_FOUND", "user not found", fmt.Errorf("user %s: %w", id, err))
+			return nil, UserNotFound(fmt.Errorf("user %s: %w", id, err))
 		}
 		return nil, apperr.Internal("failed to load profile", fmt.Errorf("find user %s: %w", id, err))
 	}
