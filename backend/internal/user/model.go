@@ -6,7 +6,8 @@ import (
 
 type User struct {
 	model.BaseModel
-	Username     string `gorm:"size:50;uniqueIndex;not null" json:"username"`
-	Email        string `gorm:"size:255;uniqueIndex;not null" json:"email"`
+	model.SoftDelete
+	Username     string `gorm:"size:50;not null" json:"username"`
+	Email        string `gorm:"size:255;not null" json:"email"`
 	PasswordHash string `gorm:"not null" json:"-"`
 }

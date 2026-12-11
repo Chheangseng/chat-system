@@ -25,15 +25,13 @@ func ActorIDFromContext(ctx context.Context) (uuid.UUID, bool) {
 }
 
 // BaseModel provides a PostgreSQL 18 native UUID v7 primary key, UTC timestamps,
-// and audit actor fields (CreatedBy, UpdatedBy, DeletedBy) for all models.
+// and audit actor fields (CreatedBy, UpdatedBy) without soft delete.
 type BaseModel struct {
-	ID        uuid.UUID      `gorm:"type:uuid;primaryKey;default:uuidv7()" json:"id"`
-	CreatedAt time.Time      `gorm:"type:timestamptz;not null" json:"created_at"`
-	CreatedBy *uuid.UUID     `gorm:"type:uuid;index" json:"created_by,omitempty"`
-	UpdatedAt time.Time      `gorm:"type:timestamptz;not null" json:"updated_at"`
-	UpdatedBy *uuid.UUID     `gorm:"type:uuid;index" json:"updated_by,omitempty"`
-	DeletedAt gorm.DeletedAt `gorm:"type:timestamptz;index" json:"deleted_at,omitempty"`
-	DeletedBy *uuid.UUID     `gorm:"type:uuid;index" json:"deleted_by,omitempty"`
+	ID        uuid.UUID  `gorm:"type:uuid;primaryKey;default:uuidv7()" json:"id"`
+	CreatedAt time.Time  `gorm:"type:timestamptz;not null" json:"created_at"`
+	CreatedBy *uuid.UUID `gorm:"type:uuid;index" json:"created_by,omitempty"`
+	UpdatedAt time.Time  `gorm:"type:timestamptz;not null" json:"updated_at"`
+	UpdatedBy *uuid.UUID `gorm:"type:uuid;index" json:"updated_by,omitempty"`
 }
 
 func (b *BaseModel) BeforeCreate(tx *gorm.DB) error {
@@ -56,9 +54,15 @@ func (b *BaseModel) BeforeUpdate(tx *gorm.DB) error {
 	return nil
 }
 
-func (b *BaseModel) BeforeDelete(tx *gorm.DB) error {
+// SoftDelete is an opt-in mixin for models that require soft-delete support.
+type SoftDelete struct {
+	DeletedAt gorm.DeletedAt `gorm:"type:timestamptz;index" json:"deleted_at,omitempty"`
+	DeletedBy *uuid.UUID     `gorm:"type:uuid;index" json:"deleted_by,omitempty"`
+}
+
+func (s *SoftDelete) BeforeDelete(tx *gorm.DB) error {
 	if actorID, ok := ActorIDFromContext(tx.Statement.Context); ok {
-		b.DeletedBy = &actorID
+		s.DeletedBy = &actorID
 		tx.Statement.SetColumn("deleted_by", actorID)
 	}
 	return nil
