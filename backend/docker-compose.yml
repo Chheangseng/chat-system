@@ -11,7 +11,7 @@ services:
       PGTZ: UTC
     command: ["postgres", "-c", "timezone=UTC"]
     ports:
-      - "${DB_PORT:-5432}:5432"
+      - "${DB_PORT:-5599}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
