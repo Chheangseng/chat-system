@@ -72,13 +72,11 @@ func (r *GormRepository) FindByID(ctx context.Context, id uuid.UUID) (*RoomInvit
 }
 
 func (r *GormRepository) HasPendingInvite(ctx context.Context, roomID, inviteeID uuid.UUID) (bool, error) {
-	var count int64
-	if err := r.db.WithContext(ctx).Model(&RoomInvite{}).
-		Where("room_id = ? AND invitee_id = ? AND status = ?", roomID, inviteeID, StatusPending).
-		Count(&count).Error; err != nil {
-		return false, err
-	}
-	return count > 0, nil
+	var exists bool
+	err := r.db.WithContext(ctx).
+		Raw("SELECT EXISTS(SELECT 1 FROM room_invites WHERE room_id = ? AND invitee_id = ? AND status = ?)", roomID, inviteeID, StatusPending).
+		Scan(&exists).Error
+	return exists, err
 }
 
 func (r *GormRepository) ListPendingByInvitee(ctx context.Context, inviteeID uuid.UUID) ([]RoomInvite, error) {

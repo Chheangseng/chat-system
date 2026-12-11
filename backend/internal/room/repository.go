@@ -123,13 +123,11 @@ func (r *GormRepository) FindMember(ctx context.Context, roomID, userID uuid.UUI
 }
 
 func (r *GormRepository) IsMember(ctx context.Context, roomID, userID uuid.UUID) (bool, error) {
-	var count int64
-	if err := r.db.WithContext(ctx).Model(&RoomMember{}).
-		Where("room_id = ? AND user_id = ?", roomID, userID).
-		Count(&count).Error; err != nil {
-		return false, err
-	}
-	return count > 0, nil
+	var exists bool
+	err := r.db.WithContext(ctx).
+		Raw("SELECT EXISTS(SELECT 1 FROM room_members WHERE room_id = ? AND user_id = ?)", roomID, userID).
+		Scan(&exists).Error
+	return exists, err
 }
 
 func (r *GormRepository) CountMembers(ctx context.Context, roomID uuid.UUID) (int64, error) {
