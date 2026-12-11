@@ -72,12 +72,9 @@ func (s *Service) Login(ctx context.Context, req LoginRequest) (*AuthResponse, e
 		return nil, err
 	}
 
-	identifier := strings.TrimSpace(req.Identifier)
-	if strings.Contains(identifier, "@") {
-		identifier = strings.ToLower(identifier)
-	}
+	username := strings.TrimSpace(req.Username)
 
-	u, err := s.repo.FindByIdentifier(ctx, identifier)
+	u, err := s.repo.FindByIdentifier(ctx, username)
 	if err != nil {
 		if errors.Is(err, ErrUserNotFound) {
 			return nil, InvalidCredentials(nil)

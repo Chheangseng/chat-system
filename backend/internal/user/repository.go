@@ -59,21 +59,17 @@ func (r *GormRepository) FindByIdentifier(ctx context.Context, identifier string
 }
 
 func (r *GormRepository) ExistsByUsernameOrEmail(ctx context.Context, username, email string) (bool, error) {
-	var count int64
-	if err := r.db.WithContext(ctx).Model(&User{}).
-		Where("username = ? OR email = ?", username, email).
-		Count(&count).Error; err != nil {
-		return false, err
-	}
-	return count > 0, nil
+	var exists bool
+	err := r.db.WithContext(ctx).
+		Raw("SELECT EXISTS(SELECT 1 FROM users WHERE (username = ? OR email = ?) AND deleted_at IS NULL)", username, email).
+		Scan(&exists).Error
+	return exists, err
 }
 
 func (r *GormRepository) ExistsByID(ctx context.Context, id uuid.UUID) (bool, error) {
-	var count int64
-	if err := r.db.WithContext(ctx).Model(&User{}).
-		Where("id = ?", id).
-		Count(&count).Error; err != nil {
-		return false, err
-	}
-	return count > 0, nil
+	var exists bool
+	err := r.db.WithContext(ctx).
+		Raw("SELECT EXISTS(SELECT 1 FROM users WHERE id = ? AND deleted_at IS NULL)", id).
+		Scan(&exists).Error
+	return exists, err
 }

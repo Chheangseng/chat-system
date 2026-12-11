@@ -13,6 +13,21 @@ import (
 	"gorm.io/gorm"
 )
 
+const (
+	DefaultPageLimit = 25
+	MaxPageLimit     = 100
+)
+
+func ClampLimit(limit int) int {
+	if limit <= 0 {
+		return DefaultPageLimit
+	}
+	if limit > MaxPageLimit {
+		return MaxPageLimit
+	}
+	return limit
+}
+
 type UserChecker interface {
 	Exists(ctx context.Context, id uuid.UUID) (bool, error)
 }
@@ -111,23 +126,20 @@ func (s *Service) SendInvite(ctx context.Context, roomID, inviterID, inviteeID u
 	return &resp, nil
 }
 
-func (s *Service) ListMyPendingInvites(ctx context.Context, userID uuid.UUID) ([]InviteResponse, error) {
+func (s *Service) ListMyPendingInvites(ctx context.Context, userID uuid.UUID, beforeID *uuid.UUID, limit int) (*ListInvitesResponse, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
-	invites, err := s.repo.ListPendingByInvitee(ctx, userID)
+	clamped := ClampLimit(limit)
+	invites, err := s.repo.ListPendingByInvitee(ctx, userID, beforeID, clamped+1)
 	if err != nil {
 		return nil, apperr.Internal("failed to list invites", fmt.Errorf("list pending invites for user %s: %w", userID, err))
 	}
-	out := make([]InviteResponse, 0, len(invites))
-	for i := range invites {
-		out = append(out, toInviteResponse(&invites[i]))
-	}
-	return out, nil
+	return paginateInvites(invites, clamped), nil
 }
 
-func (s *Service) ListRoomInvites(ctx context.Context, roomID, actorID uuid.UUID) ([]InviteResponse, error) {
+func (s *Service) ListRoomInvites(ctx context.Context, roomID, actorID uuid.UUID, beforeID *uuid.UUID, limit int) (*ListInvitesResponse, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -143,15 +155,36 @@ func (s *Service) ListRoomInvites(ctx context.Context, roomID, actorID uuid.UUID
 		return nil, room.NotRoomOwner(nil)
 	}
 
-	invites, err := s.repo.ListByRoom(ctx, roomID)
+	clamped := ClampLimit(limit)
+	invites, err := s.repo.ListByRoom(ctx, roomID, beforeID, clamped+1)
 	if err != nil {
 		return nil, apperr.Internal("failed to list room invites", fmt.Errorf("list invites for room %s: %w", roomID, err))
 	}
+	return paginateInvites(invites, clamped), nil
+}
+
+func paginateInvites(invites []RoomInvite, limit int) *ListInvitesResponse {
+	hasMore := len(invites) > limit
+	if hasMore {
+		invites = invites[:limit]
+	}
+
 	out := make([]InviteResponse, 0, len(invites))
 	for i := range invites {
 		out = append(out, toInviteResponse(&invites[i]))
 	}
-	return out, nil
+
+	var nextCursor *uuid.UUID
+	if hasMore && len(out) > 0 {
+		lastID := out[len(out)-1].ID
+		nextCursor = &lastID
+	}
+
+	return &ListInvitesResponse{
+		Invites:    out,
+		NextCursor: nextCursor,
+		HasMore:    hasMore,
+	}
 }
 
 func (s *Service) AcceptInvite(ctx context.Context, inviteID, userID uuid.UUID) (*InviteResponse, error) {

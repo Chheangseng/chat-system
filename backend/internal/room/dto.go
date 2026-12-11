@@ -12,7 +12,7 @@ type CreateDirectRoomRequest struct {
 
 type CreateGroupRoomRequest struct {
 	Name       string      `json:"name" binding:"required,min=1,max=100"`
-	InviteeIDs []uuid.UUID `json:"invitee_ids"`
+	InviteeIDs []uuid.UUID `json:"invitee_ids" binding:"omitempty,max=50"`
 }
 
 type MemberResponse struct {
@@ -28,6 +28,12 @@ type RoomResponse struct {
 	CreatedBy *uuid.UUID       `json:"created_by,omitempty"`
 	CreatedAt time.Time        `json:"created_at"`
 	Members   []MemberResponse `json:"members,omitempty"`
+}
+
+type ListRoomsResponse struct {
+	Rooms      []RoomResponse `json:"rooms"`
+	NextCursor *uuid.UUID     `json:"next_cursor,omitempty"`
+	HasMore    bool           `json:"has_more"`
 }
 
 func toRoomResponse(r *Room) RoomResponse {

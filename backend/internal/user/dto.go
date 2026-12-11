@@ -13,8 +13,8 @@ type RegisterRequest struct {
 }
 
 type LoginRequest struct {
-	Identifier string `json:"identifier" binding:"required"` // email or username
-	Password   string `json:"password" binding:"required"`
+	Username string `json:"username" binding:"required,min=3,max=50"`
+	Password string `json:"password" binding:"required,min=1,max=72"`
 }
 
 type UserResponse struct {

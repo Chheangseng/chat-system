@@ -28,3 +28,18 @@ func TestCreateDirectRoomRejectsSelf(t *testing.T) {
 		t.Fatalf("expected ErrCannotChatWithSelf, got %v", err)
 	}
 }
+
+func TestRoomClampLimit(t *testing.T) {
+	if got := ClampLimit(0); got != DefaultPageLimit {
+		t.Fatalf("expected default %d, got %d", DefaultPageLimit, got)
+	}
+	if got := ClampLimit(-1); got != DefaultPageLimit {
+		t.Fatalf("expected default %d, got %d", DefaultPageLimit, got)
+	}
+	if got := ClampLimit(10); got != 10 {
+		t.Fatalf("expected 10, got %d", got)
+	}
+	if got := ClampLimit(500); got != MaxPageLimit {
+		t.Fatalf("expected max %d, got %d", MaxPageLimit, got)
+	}
+}

@@ -13,6 +13,21 @@ import (
 	"gorm.io/gorm"
 )
 
+const (
+	DefaultPageLimit = 25
+	MaxPageLimit     = 100
+)
+
+func ClampLimit(limit int) int {
+	if limit <= 0 {
+		return DefaultPageLimit
+	}
+	if limit > MaxPageLimit {
+		return MaxPageLimit
+	}
+	return limit
+}
+
 type UserChecker interface {
 	Exists(ctx context.Context, id uuid.UUID) (bool, error)
 }
@@ -174,20 +189,38 @@ func (s *Service) CreateGroupRoom(ctx context.Context, creatorID uuid.UUID, req 
 	return &resp, nil
 }
 
-func (s *Service) ListMyRooms(ctx context.Context, userID uuid.UUID) ([]RoomResponse, error) {
+func (s *Service) ListMyRooms(ctx context.Context, userID uuid.UUID, beforeID *uuid.UUID, limit int) (*ListRoomsResponse, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
-	rooms, err := s.repo.ListByUserID(ctx, userID)
+	clamped := ClampLimit(limit)
+	rooms, err := s.repo.ListByUserID(ctx, userID, beforeID, clamped+1)
 	if err != nil {
 		return nil, apperr.Internal("failed to list rooms", fmt.Errorf("list rooms for user %s: %w", userID, err))
 	}
+
+	hasMore := len(rooms) > clamped
+	if hasMore {
+		rooms = rooms[:clamped]
+	}
+
 	out := make([]RoomResponse, 0, len(rooms))
 	for i := range rooms {
 		out = append(out, toRoomResponse(&rooms[i]))
 	}
-	return out, nil
+
+	var nextCursor *uuid.UUID
+	if hasMore && len(out) > 0 {
+		lastID := out[len(out)-1].ID
+		nextCursor = &lastID
+	}
+
+	return &ListRoomsResponse{
+		Rooms:      out,
+		NextCursor: nextCursor,
+		HasMore:    hasMore,
+	}, nil
 }
 
 func (s *Service) GetRoom(ctx context.Context, roomID, userID uuid.UUID) (*RoomResponse, error) {

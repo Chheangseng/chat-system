@@ -20,6 +20,12 @@ type InviteResponse struct {
 	CreatedAt   time.Time  `json:"created_at"`
 }
 
+type ListInvitesResponse struct {
+	Invites    []InviteResponse `json:"invites"`
+	NextCursor *uuid.UUID       `json:"next_cursor,omitempty"`
+	HasMore    bool             `json:"has_more"`
+}
+
 func toInviteResponse(inv *RoomInvite) InviteResponse {
 	var respondedAt *time.Time
 	if inv.RespondedAt != nil {

@@ -64,12 +64,38 @@ func (h *Handler) ListMyRooms(c *gin.Context) {
 		return
 	}
 
-	resp, err := h.service.ListMyRooms(c.Request.Context(), userID)
+	var query httpx.CursorQuery
+	if err := c.ShouldBindQuery(&query); err != nil {
+		_ = c.Error(err)
+		return
+	}
+
+	var beforeID *uuid.UUID
+	if query.Before != "" {
+		parsed := uuid.MustParse(query.Before)
+		beforeID = &parsed
+	}
+
+	limit := query.Limit
+	if limit == 0 {
+		limit = DefaultPageLimit
+	}
+
+	resp, err := h.service.ListMyRooms(c.Request.Context(), userID, beforeID, limit)
 	if err != nil {
 		_ = c.Error(err)
 		return
 	}
-	httpx.OK(c, resp)
+
+	var nextCursor string
+	if resp.NextCursor != nil {
+		nextCursor = resp.NextCursor.String()
+	}
+	httpx.OK(c, httpx.CursorData[RoomResponse]{
+		Items:      resp.Rooms,
+		NextCursor: nextCursor,
+		HasMore:    resp.HasMore,
+	})
 }
 
 func (h *Handler) GetRoom(c *gin.Context) {

@@ -1,8 +1,6 @@
 package message
 
 import (
-	"strconv"
-
 	"github.com/Chheangseng/chat-system/backend/internal/platform/auth"
 	"github.com/Chheangseng/chat-system/backend/internal/platform/httpx"
 	"github.com/Chheangseng/chat-system/backend/internal/room"
@@ -58,24 +56,21 @@ func (h *Handler) ListMessages(c *gin.Context) {
 		return
 	}
 
+	var query httpx.CursorQuery
+	if err := c.ShouldBindQuery(&query); err != nil {
+		_ = c.Error(err)
+		return
+	}
+
 	var beforeID *uuid.UUID
-	if beforeStr := c.Query("before"); beforeStr != "" {
-		parsed, err := uuid.Parse(beforeStr)
-		if err != nil {
-			_ = c.Error(InvalidCursor(err))
-			return
-		}
+	if query.Before != "" {
+		parsed := uuid.MustParse(query.Before)
 		beforeID = &parsed
 	}
 
-	limit := DefaultPageLimit
-	if limitStr := c.Query("limit"); limitStr != "" {
-		parsed, err := strconv.Atoi(limitStr)
-		if err != nil || parsed <= 0 {
-			_ = c.Error(InvalidLimit(err))
-			return
-		}
-		limit = parsed
+	limit := query.Limit
+	if limit == 0 {
+		limit = DefaultPageLimit
 	}
 
 	resp, err := h.service.ListMessages(c.Request.Context(), roomID, userID, beforeID, limit)
