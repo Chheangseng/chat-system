@@ -1,9 +1,9 @@
 package httpx
 
 import (
-	"net/http"
 	"strings"
 
+	"github.com/Chheangseng/chat-system/backend/internal/platform/apperr"
 	"github.com/Chheangseng/chat-system/backend/internal/platform/auth"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -18,14 +18,14 @@ func AuthMiddleware(jwtManager *auth.JWTManager) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		token := extractBearerToken(c.GetHeader("Authorization"))
 		if token == "" {
-			Error(c, http.StatusUnauthorized, "missing authorization token")
+			_ = c.Error(apperr.Unauthorized("MISSING_TOKEN", "missing authorization token", nil))
 			c.Abort()
 			return
 		}
 
 		claims, err := jwtManager.Verify(token)
 		if err != nil {
-			Error(c, http.StatusUnauthorized, "invalid or expired token")
+			_ = c.Error(apperr.Unauthorized("INVALID_TOKEN", "invalid or expired token", err))
 			c.Abort()
 			return
 		}

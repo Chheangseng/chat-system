@@ -1,11 +1,8 @@
 package invite
 
 import (
-	"errors"
-	"net/http"
-
+	"github.com/Chheangseng/chat-system/backend/internal/platform/apperr"
 	"github.com/Chheangseng/chat-system/backend/internal/platform/httpx"
-	"github.com/Chheangseng/chat-system/backend/internal/room"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
@@ -21,147 +18,125 @@ func NewHandler(service *Service) *Handler {
 func (h *Handler) SendInvite(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
-		httpx.Error(c, http.StatusUnauthorized, "unauthorized")
+		_ = c.Error(apperr.Unauthorized("UNAUTHORIZED", "unauthorized", nil))
 		return
 	}
 
 	roomID, err := uuid.Parse(c.Param("roomId"))
 	if err != nil {
-		httpx.Error(c, http.StatusBadRequest, "invalid roomId")
+		_ = c.Error(apperr.BadRequest("INVALID_ROOM_ID", "invalid roomId", err))
 		return
 	}
 
 	var req CreateInviteRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		httpx.Error(c, http.StatusBadRequest, err.Error())
+		_ = c.Error(err)
 		return
 	}
 
 	resp, err := h.service.SendInvite(c.Request.Context(), roomID, userID, req.InviteeID)
 	if err != nil {
-		mapInviteError(c, err)
+		_ = c.Error(err)
 		return
 	}
-	httpx.JSON(c, http.StatusCreated, resp)
+	httpx.Created(c, resp)
 }
 
 func (h *Handler) ListRoomInvites(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
-		httpx.Error(c, http.StatusUnauthorized, "unauthorized")
+		_ = c.Error(apperr.Unauthorized("UNAUTHORIZED", "unauthorized", nil))
 		return
 	}
 
 	roomID, err := uuid.Parse(c.Param("roomId"))
 	if err != nil {
-		httpx.Error(c, http.StatusBadRequest, "invalid roomId")
+		_ = c.Error(apperr.BadRequest("INVALID_ROOM_ID", "invalid roomId", err))
 		return
 	}
 
 	resp, err := h.service.ListRoomInvites(c.Request.Context(), roomID, userID)
 	if err != nil {
-		mapInviteError(c, err)
+		_ = c.Error(err)
 		return
 	}
-	httpx.JSON(c, http.StatusOK, resp)
+	httpx.OK(c, resp)
 }
 
 func (h *Handler) ListMyPendingInvites(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
-		httpx.Error(c, http.StatusUnauthorized, "unauthorized")
+		_ = c.Error(apperr.Unauthorized("UNAUTHORIZED", "unauthorized", nil))
 		return
 	}
 
 	resp, err := h.service.ListMyPendingInvites(c.Request.Context(), userID)
 	if err != nil {
-		httpx.Error(c, http.StatusInternalServerError, "failed to list invites")
+		_ = c.Error(err)
 		return
 	}
-	httpx.JSON(c, http.StatusOK, resp)
+	httpx.OK(c, resp)
 }
 
 func (h *Handler) AcceptInvite(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
-		httpx.Error(c, http.StatusUnauthorized, "unauthorized")
+		_ = c.Error(apperr.Unauthorized("UNAUTHORIZED", "unauthorized", nil))
 		return
 	}
 
 	inviteID, err := uuid.Parse(c.Param("inviteId"))
 	if err != nil {
-		httpx.Error(c, http.StatusBadRequest, "invalid inviteId")
+		_ = c.Error(apperr.BadRequest("INVALID_INVITE_ID", "invalid inviteId", err))
 		return
 	}
 
 	resp, err := h.service.AcceptInvite(c.Request.Context(), inviteID, userID)
 	if err != nil {
-		mapInviteError(c, err)
+		_ = c.Error(err)
 		return
 	}
-	httpx.JSON(c, http.StatusOK, resp)
+	httpx.OK(c, resp)
 }
 
 func (h *Handler) DeclineInvite(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
-		httpx.Error(c, http.StatusUnauthorized, "unauthorized")
+		_ = c.Error(apperr.Unauthorized("UNAUTHORIZED", "unauthorized", nil))
 		return
 	}
 
 	inviteID, err := uuid.Parse(c.Param("inviteId"))
 	if err != nil {
-		httpx.Error(c, http.StatusBadRequest, "invalid inviteId")
+		_ = c.Error(apperr.BadRequest("INVALID_INVITE_ID", "invalid inviteId", err))
 		return
 	}
 
 	resp, err := h.service.DeclineInvite(c.Request.Context(), inviteID, userID)
 	if err != nil {
-		mapInviteError(c, err)
+		_ = c.Error(err)
 		return
 	}
-	httpx.JSON(c, http.StatusOK, resp)
+	httpx.OK(c, resp)
 }
 
 func (h *Handler) RevokeInvite(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
-		httpx.Error(c, http.StatusUnauthorized, "unauthorized")
+		_ = c.Error(apperr.Unauthorized("UNAUTHORIZED", "unauthorized", nil))
 		return
 	}
 
 	inviteID, err := uuid.Parse(c.Param("inviteId"))
 	if err != nil {
-		httpx.Error(c, http.StatusBadRequest, "invalid inviteId")
+		_ = c.Error(apperr.BadRequest("INVALID_INVITE_ID", "invalid inviteId", err))
 		return
 	}
 
 	resp, err := h.service.RevokeInvite(c.Request.Context(), inviteID, userID)
 	if err != nil {
-		mapInviteError(c, err)
+		_ = c.Error(err)
 		return
 	}
-	httpx.JSON(c, http.StatusOK, resp)
-}
-
-func mapInviteError(c *gin.Context, err error) {
-	switch {
-	case errors.Is(err, ErrCannotInviteSelf),
-		errors.Is(err, ErrDirectRoomInviteDenied),
-		errors.Is(err, ErrInviteNotPending):
-		httpx.Error(c, http.StatusBadRequest, err.Error())
-	case errors.Is(err, room.ErrNotRoomMember),
-		errors.Is(err, room.ErrNotRoomOwner),
-		errors.Is(err, ErrNotInviteRecipient):
-		httpx.Error(c, http.StatusForbidden, err.Error())
-	case errors.Is(err, room.ErrRoomNotFound),
-		errors.Is(err, ErrInviteNotFound),
-		errors.Is(err, ErrInviteeNotFound):
-		httpx.Error(c, http.StatusNotFound, err.Error())
-	case errors.Is(err, ErrAlreadyRoomMember),
-		errors.Is(err, ErrInviteAlreadyPending):
-		httpx.Error(c, http.StatusConflict, err.Error())
-	default:
-		httpx.Error(c, http.StatusInternalServerError, "invite operation failed")
-	}
+	httpx.OK(c, resp)
 }

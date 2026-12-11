@@ -1,9 +1,7 @@
 package room
 
 import (
-	"errors"
-	"net/http"
-
+	"github.com/Chheangseng/chat-system/backend/internal/platform/apperr"
 	"github.com/Chheangseng/chat-system/backend/internal/platform/httpx"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -20,144 +18,123 @@ func NewHandler(service *Service) *Handler {
 func (h *Handler) CreateDirect(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
-		httpx.Error(c, http.StatusUnauthorized, "unauthorized")
+		_ = c.Error(apperr.Unauthorized("UNAUTHORIZED", "unauthorized", nil))
 		return
 	}
 
 	var req CreateDirectRoomRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		httpx.Error(c, http.StatusBadRequest, err.Error())
+		_ = c.Error(err)
 		return
 	}
 
 	resp, err := h.service.CreateDirectRoom(c.Request.Context(), userID, req.TargetUserID)
 	if err != nil {
-		mapRoomError(c, err)
+		_ = c.Error(err)
 		return
 	}
-	httpx.JSON(c, http.StatusCreated, resp)
+	httpx.Created(c, resp)
 }
 
 func (h *Handler) CreateGroup(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
-		httpx.Error(c, http.StatusUnauthorized, "unauthorized")
+		_ = c.Error(apperr.Unauthorized("UNAUTHORIZED", "unauthorized", nil))
 		return
 	}
 
 	var req CreateGroupRoomRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		httpx.Error(c, http.StatusBadRequest, err.Error())
+		_ = c.Error(err)
 		return
 	}
 
 	resp, err := h.service.CreateGroupRoom(c.Request.Context(), userID, req)
 	if err != nil {
-		mapRoomError(c, err)
+		_ = c.Error(err)
 		return
 	}
-	httpx.JSON(c, http.StatusCreated, resp)
+	httpx.Created(c, resp)
 }
 
 func (h *Handler) ListMyRooms(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
-		httpx.Error(c, http.StatusUnauthorized, "unauthorized")
+		_ = c.Error(apperr.Unauthorized("UNAUTHORIZED", "unauthorized", nil))
 		return
 	}
 
 	resp, err := h.service.ListMyRooms(c.Request.Context(), userID)
 	if err != nil {
-		httpx.Error(c, http.StatusInternalServerError, "failed to list rooms")
+		_ = c.Error(err)
 		return
 	}
-	httpx.JSON(c, http.StatusOK, resp)
+	httpx.OK(c, resp)
 }
 
 func (h *Handler) GetRoom(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
-		httpx.Error(c, http.StatusUnauthorized, "unauthorized")
+		_ = c.Error(apperr.Unauthorized("UNAUTHORIZED", "unauthorized", nil))
 		return
 	}
 
 	roomID, err := uuid.Parse(c.Param("roomId"))
 	if err != nil {
-		httpx.Error(c, http.StatusBadRequest, "invalid roomId")
+		_ = c.Error(apperr.BadRequest("INVALID_ROOM_ID", "invalid roomId", err))
 		return
 	}
 
 	resp, err := h.service.GetRoom(c.Request.Context(), roomID, userID)
 	if err != nil {
-		mapRoomError(c, err)
+		_ = c.Error(err)
 		return
 	}
-	httpx.JSON(c, http.StatusOK, resp)
+	httpx.OK(c, resp)
 }
 
 func (h *Handler) LeaveRoom(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
-		httpx.Error(c, http.StatusUnauthorized, "unauthorized")
+		_ = c.Error(apperr.Unauthorized("UNAUTHORIZED", "unauthorized", nil))
 		return
 	}
 
 	roomID, err := uuid.Parse(c.Param("roomId"))
 	if err != nil {
-		httpx.Error(c, http.StatusBadRequest, "invalid roomId")
+		_ = c.Error(apperr.BadRequest("INVALID_ROOM_ID", "invalid roomId", err))
 		return
 	}
 
 	if err := h.service.LeaveRoom(c.Request.Context(), roomID, userID); err != nil {
-		mapRoomError(c, err)
+		_ = c.Error(err)
 		return
 	}
-	httpx.JSON(c, http.StatusOK, gin.H{"left": true})
+	httpx.OK(c, gin.H{"left": true})
 }
 
 func (h *Handler) RemoveMember(c *gin.Context) {
 	actorID, ok := httpx.CurrentUserID(c)
 	if !ok {
-		httpx.Error(c, http.StatusUnauthorized, "unauthorized")
+		_ = c.Error(apperr.Unauthorized("UNAUTHORIZED", "unauthorized", nil))
 		return
 	}
 
 	roomID, err := uuid.Parse(c.Param("roomId"))
 	if err != nil {
-		httpx.Error(c, http.StatusBadRequest, "invalid roomId")
+		_ = c.Error(apperr.BadRequest("INVALID_ROOM_ID", "invalid roomId", err))
 		return
 	}
 
 	targetUserID, err := uuid.Parse(c.Param("userId"))
 	if err != nil {
-		httpx.Error(c, http.StatusBadRequest, "invalid userId")
+		_ = c.Error(apperr.BadRequest("INVALID_USER_ID", "invalid userId", err))
 		return
 	}
 
 	if err := h.service.RemoveMember(c.Request.Context(), roomID, actorID, targetUserID); err != nil {
-		mapRoomError(c, err)
+		_ = c.Error(err)
 		return
 	}
-	httpx.JSON(c, http.StatusOK, gin.H{"removed": true})
-}
-
-func mapRoomError(c *gin.Context, err error) {
-	switch {
-	case errors.Is(err, ErrCannotChatWithSelf),
-		errors.Is(err, ErrOwnerCannotLeave),
-		errors.Is(err, ErrCannotRemoveOwner),
-		errors.Is(err, ErrCannotRemoveInDirect):
-		httpx.Error(c, http.StatusBadRequest, err.Error())
-	case errors.Is(err, ErrNotRoomMember),
-		errors.Is(err, ErrNotRoomOwner):
-		httpx.Error(c, http.StatusForbidden, err.Error())
-	case errors.Is(err, ErrRoomNotFound),
-		errors.Is(err, ErrTargetUserNotFound),
-		errors.Is(err, ErrTargetNotRoomMember):
-		httpx.Error(c, http.StatusNotFound, err.Error())
-	case errors.Is(err, ErrDirectRoomExists):
-		httpx.Error(c, http.StatusConflict, err.Error())
-	default:
-		httpx.Error(c, http.StatusInternalServerError, "room operation failed")
-	}
+	httpx.OK(c, gin.H{"removed": true})
 }

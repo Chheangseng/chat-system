@@ -1,12 +1,10 @@
 package message
 
 import (
-	"errors"
-	"net/http"
 	"strconv"
 
+	"github.com/Chheangseng/chat-system/backend/internal/platform/apperr"
 	"github.com/Chheangseng/chat-system/backend/internal/platform/httpx"
-	"github.com/Chheangseng/chat-system/backend/internal/room"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
@@ -22,40 +20,40 @@ func NewHandler(service *Service) *Handler {
 func (h *Handler) SendMessage(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
-		httpx.Error(c, http.StatusUnauthorized, "unauthorized")
+		_ = c.Error(apperr.Unauthorized("UNAUTHORIZED", "unauthorized", nil))
 		return
 	}
 
 	roomID, err := uuid.Parse(c.Param("roomId"))
 	if err != nil {
-		httpx.Error(c, http.StatusBadRequest, "invalid roomId")
+		_ = c.Error(apperr.BadRequest("INVALID_ROOM_ID", "invalid roomId", err))
 		return
 	}
 
 	var req SendMessageRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		httpx.Error(c, http.StatusBadRequest, err.Error())
+		_ = c.Error(err)
 		return
 	}
 
 	resp, err := h.service.SendMessage(c.Request.Context(), roomID, userID, req.Content)
 	if err != nil {
-		mapMessageError(c, err)
+		_ = c.Error(err)
 		return
 	}
-	httpx.JSON(c, http.StatusCreated, resp)
+	httpx.Created(c, resp)
 }
 
 func (h *Handler) ListMessages(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
-		httpx.Error(c, http.StatusUnauthorized, "unauthorized")
+		_ = c.Error(apperr.Unauthorized("UNAUTHORIZED", "unauthorized", nil))
 		return
 	}
 
 	roomID, err := uuid.Parse(c.Param("roomId"))
 	if err != nil {
-		httpx.Error(c, http.StatusBadRequest, "invalid roomId")
+		_ = c.Error(apperr.BadRequest("INVALID_ROOM_ID", "invalid roomId", err))
 		return
 	}
 
@@ -63,7 +61,7 @@ func (h *Handler) ListMessages(c *gin.Context) {
 	if beforeStr := c.Query("before"); beforeStr != "" {
 		parsed, err := uuid.Parse(beforeStr)
 		if err != nil {
-			httpx.Error(c, http.StatusBadRequest, "invalid before cursor UUID")
+			_ = c.Error(apperr.BadRequest("INVALID_CURSOR", "invalid before cursor UUID", err))
 			return
 		}
 		beforeID = &parsed
@@ -73,7 +71,7 @@ func (h *Handler) ListMessages(c *gin.Context) {
 	if limitStr := c.Query("limit"); limitStr != "" {
 		parsed, err := strconv.Atoi(limitStr)
 		if err != nil || parsed <= 0 {
-			httpx.Error(c, http.StatusBadRequest, "invalid limit")
+			_ = c.Error(apperr.BadRequest("INVALID_LIMIT", "invalid limit", err))
 			return
 		}
 		limit = parsed
@@ -81,49 +79,43 @@ func (h *Handler) ListMessages(c *gin.Context) {
 
 	resp, err := h.service.ListMessages(c.Request.Context(), roomID, userID, beforeID, limit)
 	if err != nil {
-		mapMessageError(c, err)
+		_ = c.Error(err)
 		return
 	}
-	httpx.JSON(c, http.StatusOK, resp)
+
+	var nextCursor string
+	if resp.NextCursor != nil {
+		nextCursor = resp.NextCursor.String()
+	}
+	httpx.OK(c, httpx.CursorData[MessageResponse]{
+		Items:      resp.Messages,
+		NextCursor: nextCursor,
+		HasMore:    resp.HasMore,
+	})
 }
 
 func (h *Handler) DeleteMessage(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
-		httpx.Error(c, http.StatusUnauthorized, "unauthorized")
+		_ = c.Error(apperr.Unauthorized("UNAUTHORIZED", "unauthorized", nil))
 		return
 	}
 
 	roomID, err := uuid.Parse(c.Param("roomId"))
 	if err != nil {
-		httpx.Error(c, http.StatusBadRequest, "invalid roomId")
+		_ = c.Error(apperr.BadRequest("INVALID_ROOM_ID", "invalid roomId", err))
 		return
 	}
 
 	messageID, err := uuid.Parse(c.Param("messageId"))
 	if err != nil {
-		httpx.Error(c, http.StatusBadRequest, "invalid messageId")
+		_ = c.Error(apperr.BadRequest("INVALID_MESSAGE_ID", "invalid messageId", err))
 		return
 	}
 
 	if err := h.service.DeleteMessage(c.Request.Context(), roomID, messageID, userID); err != nil {
-		mapMessageError(c, err)
+		_ = c.Error(err)
 		return
 	}
-	httpx.JSON(c, http.StatusOK, gin.H{"deleted": true})
-}
-
-func mapMessageError(c *gin.Context, err error) {
-	switch {
-	case errors.Is(err, ErrEmptyMessage),
-		errors.Is(err, ErrMessageTooLong):
-		httpx.Error(c, http.StatusBadRequest, err.Error())
-	case errors.Is(err, room.ErrNotRoomMember),
-		errors.Is(err, ErrNotMessageSender):
-		httpx.Error(c, http.StatusForbidden, err.Error())
-	case errors.Is(err, ErrMessageNotFound):
-		httpx.Error(c, http.StatusNotFound, err.Error())
-	default:
-		httpx.Error(c, http.StatusInternalServerError, "message operation failed")
-	}
+	httpx.OK(c, gin.H{"deleted": true})
 }

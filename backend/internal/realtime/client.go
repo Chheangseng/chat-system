@@ -3,8 +3,12 @@ package realtime
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
 	"time"
 
+	"github.com/Chheangseng/chat-system/backend/internal/platform/apperr"
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 )
@@ -108,7 +112,13 @@ func (c *Client) handleInbound(raw []byte) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := c.messageSender.SendFromWS(ctx, payload.RoomID, c.userID, payload.Content); err != nil {
-			c.sendError(err.Error())
+			var appErr *apperr.AppError
+			if errors.As(err, &appErr) && appErr.HTTPStatus < http.StatusInternalServerError {
+				c.sendError(appErr.Message)
+				return
+			}
+			log.Printf("realtime: message.send failed for user %s: %v", c.userID, err)
+			c.sendError("failed to send message")
 		}
 
 	default:

@@ -26,7 +26,7 @@ type Dependencies struct {
 
 func New(deps Dependencies) *gin.Engine {
 	r := gin.New()
-	r.Use(gin.Logger(), gin.Recovery())
+	r.Use(httpx.RequestIDMiddleware(), gin.Logger(), gin.Recovery(), httpx.ErrorHandlerMiddleware())
 
 	r.GET("/health", func(c *gin.Context) {
 		sqlDB, err := deps.DB.DB()
