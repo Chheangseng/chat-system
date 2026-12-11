@@ -38,6 +38,11 @@ type CursorData[T any] struct {
 	HasMore    bool   `json:"hasMore"`
 }
 
+type CursorQuery struct {
+	Before string `form:"before" binding:"omitempty,uuid"`
+	Limit  int    `form:"limit" binding:"omitempty,min=1,max=100"`
+}
+
 // RequestIDMiddleware propagates an incoming X-Request-ID or generates a UUID v7,
 // storing it in Gin context for Meta.RequestID and echoing it in the response header.
 func RequestIDMiddleware() gin.HandlerFunc {

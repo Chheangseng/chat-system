@@ -12,7 +12,7 @@ type CreateDirectRoomRequest struct {
 
 type CreateGroupRoomRequest struct {
 	Name       string      `json:"name" binding:"required,min=1,max=100"`
-	InviteeIDs []uuid.UUID `json:"invitee_ids"`
+	InviteeIDs []uuid.UUID `json:"invitee_ids" binding:"omitempty,max=50"`
 }
 
 type MemberResponse struct {
