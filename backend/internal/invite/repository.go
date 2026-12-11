@@ -25,8 +25,8 @@ type Repository interface {
 	CreatePendingInTx(ctx context.Context, tx *gorm.DB, roomID, inviterID, inviteeID uuid.UUID) (any, error)
 	FindByID(ctx context.Context, id uuid.UUID) (*RoomInvite, error)
 	HasPendingInvite(ctx context.Context, roomID, inviteeID uuid.UUID) (bool, error)
-	ListPendingByInvitee(ctx context.Context, inviteeID uuid.UUID) ([]RoomInvite, error)
-	ListByRoom(ctx context.Context, roomID uuid.UUID) ([]RoomInvite, error)
+	ListPendingByInvitee(ctx context.Context, inviteeID uuid.UUID, beforeID *uuid.UUID, limit int) ([]RoomInvite, error)
+	ListByRoom(ctx context.Context, roomID uuid.UUID, beforeID *uuid.UUID, limit int) ([]RoomInvite, error)
 	UpdateTx(ctx context.Context, tx *gorm.DB, inv *RoomInvite) error
 	Update(ctx context.Context, inv *RoomInvite) error
 }
@@ -79,23 +79,27 @@ func (r *GormRepository) HasPendingInvite(ctx context.Context, roomID, inviteeID
 	return exists, err
 }
 
-func (r *GormRepository) ListPendingByInvitee(ctx context.Context, inviteeID uuid.UUID) ([]RoomInvite, error) {
+func (r *GormRepository) ListPendingByInvitee(ctx context.Context, inviteeID uuid.UUID, beforeID *uuid.UUID, limit int) ([]RoomInvite, error) {
 	var invites []RoomInvite
-	if err := r.db.WithContext(ctx).
-		Where("invitee_id = ? AND status = ?", inviteeID, StatusPending).
-		Order("id DESC").
-		Find(&invites).Error; err != nil {
+	query := r.db.WithContext(ctx).
+		Where("invitee_id = ? AND status = ?", inviteeID, StatusPending)
+	if beforeID != nil && *beforeID != uuid.Nil {
+		query = query.Where("id < ?", *beforeID)
+	}
+	if err := query.Order("id DESC").Limit(limit).Find(&invites).Error; err != nil {
 		return nil, err
 	}
 	return invites, nil
 }
 
-func (r *GormRepository) ListByRoom(ctx context.Context, roomID uuid.UUID) ([]RoomInvite, error) {
+func (r *GormRepository) ListByRoom(ctx context.Context, roomID uuid.UUID, beforeID *uuid.UUID, limit int) ([]RoomInvite, error) {
 	var invites []RoomInvite
-	if err := r.db.WithContext(ctx).
-		Where("room_id = ?", roomID).
-		Order("id DESC").
-		Find(&invites).Error; err != nil {
+	query := r.db.WithContext(ctx).
+		Where("room_id = ?", roomID)
+	if beforeID != nil && *beforeID != uuid.Nil {
+		query = query.Where("id < ?", *beforeID)
+	}
+	if err := query.Order("id DESC").Limit(limit).Find(&invites).Error; err != nil {
 		return nil, err
 	}
 	return invites, nil

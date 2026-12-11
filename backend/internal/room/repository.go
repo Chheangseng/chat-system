@@ -27,7 +27,7 @@ type Repository interface {
 	FindByID(ctx context.Context, roomID uuid.UUID) (*Room, error)
 	FindByIDWithMembers(ctx context.Context, roomID uuid.UUID) (*Room, error)
 	FindDirectByKey(ctx context.Context, directKey string) (*Room, error)
-	ListByUserID(ctx context.Context, userID uuid.UUID) ([]Room, error)
+	ListByUserID(ctx context.Context, userID uuid.UUID, beforeID *uuid.UUID, limit int) ([]Room, error)
 	FindMember(ctx context.Context, roomID, userID uuid.UUID) (*RoomMember, error)
 	IsMember(ctx context.Context, roomID, userID uuid.UUID) (bool, error)
 	CountMembers(ctx context.Context, roomID uuid.UUID) (int64, error)
@@ -95,13 +95,18 @@ func (r *GormRepository) FindDirectByKey(ctx context.Context, directKey string) 
 	return &rm, nil
 }
 
-func (r *GormRepository) ListByUserID(ctx context.Context, userID uuid.UUID) ([]Room, error) {
+func (r *GormRepository) ListByUserID(ctx context.Context, userID uuid.UUID, beforeID *uuid.UUID, limit int) ([]Room, error) {
 	var rooms []Room
-	err := r.db.WithContext(ctx).
+	query := r.db.WithContext(ctx).
 		Joins("JOIN room_members ON room_members.room_id = rooms.id").
-		Where("room_members.user_id = ?", userID).
+		Where("room_members.user_id = ?", userID)
+	if beforeID != nil && *beforeID != uuid.Nil {
+		query = query.Where("rooms.id < ?", *beforeID)
+	}
+	err := query.
 		Preload("Members").
 		Order("rooms.id DESC").
+		Limit(limit).
 		Find(&rooms).Error
 	if err != nil {
 		return nil, err

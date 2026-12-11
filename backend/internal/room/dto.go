@@ -30,6 +30,12 @@ type RoomResponse struct {
 	Members   []MemberResponse `json:"members,omitempty"`
 }
 
+type ListRoomsResponse struct {
+	Rooms      []RoomResponse `json:"rooms"`
+	NextCursor *uuid.UUID     `json:"next_cursor,omitempty"`
+	HasMore    bool           `json:"has_more"`
+}
+
 func toRoomResponse(r *Room) RoomResponse {
 	members := make([]MemberResponse, 0, len(r.Members))
 	for _, m := range r.Members {

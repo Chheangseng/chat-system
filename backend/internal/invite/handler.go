@@ -56,12 +56,38 @@ func (h *Handler) ListRoomInvites(c *gin.Context) {
 		return
 	}
 
-	resp, err := h.service.ListRoomInvites(c.Request.Context(), roomID, userID)
+	var query httpx.CursorQuery
+	if err := c.ShouldBindQuery(&query); err != nil {
+		_ = c.Error(err)
+		return
+	}
+
+	var beforeID *uuid.UUID
+	if query.Before != "" {
+		parsed := uuid.MustParse(query.Before)
+		beforeID = &parsed
+	}
+
+	limit := query.Limit
+	if limit == 0 {
+		limit = DefaultPageLimit
+	}
+
+	resp, err := h.service.ListRoomInvites(c.Request.Context(), roomID, userID, beforeID, limit)
 	if err != nil {
 		_ = c.Error(err)
 		return
 	}
-	httpx.OK(c, resp)
+
+	var nextCursor string
+	if resp.NextCursor != nil {
+		nextCursor = resp.NextCursor.String()
+	}
+	httpx.OK(c, httpx.CursorData[InviteResponse]{
+		Items:      resp.Invites,
+		NextCursor: nextCursor,
+		HasMore:    resp.HasMore,
+	})
 }
 
 func (h *Handler) ListMyPendingInvites(c *gin.Context) {
@@ -71,12 +97,38 @@ func (h *Handler) ListMyPendingInvites(c *gin.Context) {
 		return
 	}
 
-	resp, err := h.service.ListMyPendingInvites(c.Request.Context(), userID)
+	var query httpx.CursorQuery
+	if err := c.ShouldBindQuery(&query); err != nil {
+		_ = c.Error(err)
+		return
+	}
+
+	var beforeID *uuid.UUID
+	if query.Before != "" {
+		parsed := uuid.MustParse(query.Before)
+		beforeID = &parsed
+	}
+
+	limit := query.Limit
+	if limit == 0 {
+		limit = DefaultPageLimit
+	}
+
+	resp, err := h.service.ListMyPendingInvites(c.Request.Context(), userID, beforeID, limit)
 	if err != nil {
 		_ = c.Error(err)
 		return
 	}
-	httpx.OK(c, resp)
+
+	var nextCursor string
+	if resp.NextCursor != nil {
+		nextCursor = resp.NextCursor.String()
+	}
+	httpx.OK(c, httpx.CursorData[InviteResponse]{
+		Items:      resp.Invites,
+		NextCursor: nextCursor,
+		HasMore:    resp.HasMore,
+	})
 }
 
 func (h *Handler) AcceptInvite(c *gin.Context) {

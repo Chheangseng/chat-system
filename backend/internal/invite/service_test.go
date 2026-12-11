@@ -125,3 +125,18 @@ func TestDeclineInviteGuards(t *testing.T) {
 		}
 	})
 }
+
+func TestInviteClampLimit(t *testing.T) {
+	if got := ClampLimit(0); got != DefaultPageLimit {
+		t.Fatalf("expected default %d, got %d", DefaultPageLimit, got)
+	}
+	if got := ClampLimit(-1); got != DefaultPageLimit {
+		t.Fatalf("expected default %d, got %d", DefaultPageLimit, got)
+	}
+	if got := ClampLimit(15); got != 15 {
+		t.Fatalf("expected 15, got %d", got)
+	}
+	if got := ClampLimit(250); got != MaxPageLimit {
+		t.Fatalf("expected max %d, got %d", MaxPageLimit, got)
+	}
+}
