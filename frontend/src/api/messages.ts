@@ -1,5 +1,5 @@
 import type { CursorData } from '@/types/api'
-import type { MessageDTO, SendMessageRequest } from '@/types/chat'
+import type { MessageDTO, SendMessageRequest, UpdateMessageRequest } from '@/types/chat'
 import { apiRequest } from './client'
 
 export interface FetchMessagesParams {
@@ -34,6 +34,23 @@ export function sendMessage(params: SendMessageParams): Promise<MessageDTO> {
     `/rooms/${encodeURIComponent(params.conversationId)}/messages`,
     {
       method: 'POST',
+      body: payload,
+    },
+  )
+}
+
+export interface UpdateMessageParams {
+  conversationId: string
+  messageId: string
+  content: string
+}
+
+export function updateMessage(params: UpdateMessageParams): Promise<MessageDTO> {
+  const payload: UpdateMessageRequest = { content: params.content }
+  return apiRequest<MessageDTO>(
+    `/rooms/${encodeURIComponent(params.conversationId)}/messages/${encodeURIComponent(params.messageId)}`,
+    {
+      method: 'PATCH',
       body: payload,
     },
   )

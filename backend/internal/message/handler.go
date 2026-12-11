@@ -90,6 +90,39 @@ func (h *Handler) ListMessages(c *gin.Context) {
 	})
 }
 
+func (h *Handler) UpdateMessage(c *gin.Context) {
+	userID, ok := httpx.CurrentUserID(c)
+	if !ok {
+		_ = c.Error(auth.Unauthorized())
+		return
+	}
+
+	roomID, err := uuid.Parse(c.Param("roomId"))
+	if err != nil {
+		_ = c.Error(room.InvalidRoomID(err))
+		return
+	}
+
+	messageID, err := uuid.Parse(c.Param("messageId"))
+	if err != nil {
+		_ = c.Error(InvalidMessageID(err))
+		return
+	}
+
+	var req UpdateMessageRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		_ = c.Error(err)
+		return
+	}
+
+	resp, err := h.service.UpdateMessage(c.Request.Context(), roomID, messageID, userID, req.Content)
+	if err != nil {
+		_ = c.Error(err)
+		return
+	}
+	httpx.OK(c, resp)
+}
+
 func (h *Handler) DeleteMessage(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {

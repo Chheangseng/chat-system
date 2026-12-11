@@ -13,6 +13,7 @@ const (
 
 	// Outbound server events
 	EventMessageCreated = "message.created"
+	EventMessageUpdated = "message.updated"
 	EventMessageDeleted = "message.deleted"
 	EventInviteReceived = "invite.received"
 	EventInviteAccepted = "invite.accepted"

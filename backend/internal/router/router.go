@@ -76,6 +76,7 @@ func New(deps Dependencies) *gin.Engine {
 				// Room messages (members only)
 				rooms.GET("/:roomId/messages", deps.MessageHandler.ListMessages)
 				rooms.POST("/:roomId/messages", deps.MessageHandler.SendMessage)
+				rooms.PATCH("/:roomId/messages/:messageId", deps.MessageHandler.UpdateMessage)
 				rooms.DELETE("/:roomId/messages/:messageId", deps.MessageHandler.DeleteMessage)
 			}
 

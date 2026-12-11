@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ChatMessage, SenderProfile } from '@/types/chat'
-import { AlertCircle, Check, Loader2, RotateCcw, Trash2 } from 'lucide-vue-next'
-import { computed } from 'vue'
+import { AlertCircle, Check, Loader2, Pencil, RotateCcw, Trash2, X } from 'lucide-vue-next'
+import { computed, nextTick, ref } from 'vue'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -14,11 +14,13 @@ const props = defineProps<{
   sender?: SenderProfile
   showAvatar?: boolean
   showSenderName?: boolean
+  canEdit?: boolean
   canDelete?: boolean
 }>()
 
 const emit = defineEmits<{
   retry: [message: ChatMessage]
+  edit: [payload: { messageId: string; content: string }]
   delete: [messageId: string]
 }>()
 
@@ -62,6 +64,59 @@ const fullTimestamp = computed(() => {
 
 const isPending = computed(() => props.message.status === 'sending')
 const isFailed = computed(() => props.message.status === 'failed')
+
+const isEdited = computed(() => {
+  if (!props.message.updated_at || !props.message.created_at) {
+    return false
+  }
+  const createdMs = new Date(props.message.created_at).getTime()
+  const updatedMs = new Date(props.message.updated_at).getTime()
+  if (Number.isNaN(createdMs) || Number.isNaN(updatedMs)) {
+    return false
+  }
+  return updatedMs - createdMs > 1000
+})
+
+const isEditing = ref(false)
+const editDraft = ref('')
+const editInputRef = ref<HTMLTextAreaElement | null>(null)
+
+async function startEditing(): Promise<void> {
+  editDraft.value = props.message.content
+  isEditing.value = true
+  await nextTick()
+  editInputRef.value?.focus()
+  editInputRef.value?.setSelectionRange(editDraft.value.length, editDraft.value.length)
+}
+
+function cancelEditing(): void {
+  isEditing.value = false
+  editDraft.value = ''
+}
+
+function submitEdit(): void {
+  const trimmed = editDraft.value.trim()
+  if (!trimmed) {
+    return
+  }
+  if (trimmed === props.message.content) {
+    cancelEditing()
+    return
+  }
+  emit('edit', { messageId: props.message.id, content: trimmed })
+  cancelEditing()
+}
+
+function handleEditKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    cancelEditing()
+  }
+  else if (event.key === 'Enter' && !event.shiftKey) {
+    event.preventDefault()
+    submitEdit()
+  }
+}
 </script>
 
 <template>
@@ -98,24 +153,81 @@ const isFailed = computed(() => props.message.status === 'failed')
       </span>
 
       <div class="flex items-center gap-1.5">
-        <!-- Delete action for own sent messages -->
-        <Tooltip v-if="isOwn && canDelete && !isPending && !isFailed">
-          <TooltipTrigger as-child>
+        <!-- Edit & Delete actions for own sent messages -->
+        <div
+          v-if="isOwn && !isPending && !isFailed && !isEditing"
+          class="flex items-center gap-0.5"
+        >
+          <Tooltip v-if="canEdit">
+            <TooltipTrigger as-child>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                class="text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100"
+                aria-label="Edit message"
+                @click="startEditing"
+              >
+                <Pencil class="size-3.5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Edit message</TooltipContent>
+          </Tooltip>
+
+          <Tooltip v-if="canDelete">
+            <TooltipTrigger as-child>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                class="text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover:opacity-100 focus-visible:opacity-100"
+                aria-label="Delete message"
+                @click="emit('delete', message.id)"
+              >
+                <Trash2 class="size-3.5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Delete message</TooltipContent>
+          </Tooltip>
+        </div>
+
+        <!-- Inline Edit Form -->
+        <div
+          v-if="isEditing"
+          class="flex w-full min-w-56 flex-col gap-2 rounded-2xl border bg-background p-2.5 shadow-xs"
+        >
+          <textarea
+            ref="editInputRef"
+            v-model="editDraft"
+            rows="2"
+            maxlength="4000"
+            class="w-full resize-none rounded-md border bg-muted/40 px-2.5 py-1.5 text-sm leading-relaxed text-foreground outline-none focus:border-ring"
+            aria-label="Edit message content"
+            @keydown="handleEditKeydown"
+          />
+          <div class="flex items-center justify-end gap-1.5">
             <Button
               variant="ghost"
-              size="icon-sm"
-              class="text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover:opacity-100 focus-visible:opacity-100"
-              aria-label="Delete message"
-              @click="emit('delete', message.id)"
+              size="sm"
+              class="h-7 px-2 text-xs"
+              @click="cancelEditing"
             >
-              <Trash2 class="size-3.5" />
+              <X class="size-3.5" />
+              Cancel
             </Button>
-          </TooltipTrigger>
-          <TooltipContent>Delete message</TooltipContent>
-        </Tooltip>
+            <Button
+              size="sm"
+              class="h-7 px-2.5 text-xs"
+              :disabled="!editDraft.trim()"
+              @click="submitEdit"
+            >
+              <Check class="size-3.5" />
+              Save
+            </Button>
+          </div>
+        </div>
 
         <!-- Message bubble -->
         <div
+          v-else
           :class="
             cn(
               'rounded-2xl px-3.5 py-2 text-sm leading-relaxed break-words whitespace-pre-wrap shadow-xs transition-opacity',
@@ -141,6 +253,10 @@ const isFailed = computed(() => props.message.status === 'failed')
           </TooltipTrigger>
           <TooltipContent>{{ fullTimestamp }}</TooltipContent>
         </Tooltip>
+
+        <span v-if="isEdited" class="italic text-muted-foreground/80">
+          (edited)
+        </span>
 
         <template v-if="isOwn">
           <span v-if="isPending" class="inline-flex items-center gap-1 text-muted-foreground">

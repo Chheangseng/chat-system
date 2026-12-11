@@ -13,6 +13,7 @@ import {
   useConversationMessages,
   useDeleteMessage,
   useSendMessage,
+  useUpdateMessage,
 } from '@/composables/useConversationMessages'
 import MessageComposer from './MessageComposer.vue'
 import MessageItem from './MessageItem.vue'
@@ -36,6 +37,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   'message-sent': [message: MessageDTO]
+  'message-edited': [message: MessageDTO]
   'message-error': [error: Error]
   'delete-message': [messageId: string]
 }>()
@@ -61,6 +63,7 @@ const sendMutation = useSendMessage(
   () => props.currentUserId,
 )
 
+const updateMutation = useUpdateMessage(() => props.conversationId)
 const deleteMutation = useDeleteMessage(() => props.conversationId)
 
 const scrollAreaRef = ref<InstanceType<typeof ScrollArea> | null>(null)
@@ -334,6 +337,17 @@ function handleRetryMessage(message: ChatMessage): void {
   void handleSendMessage(message.content, message.clientId ?? message.id)
 }
 
+async function handleEditMessage(payload: { messageId: string; content: string }): Promise<void> {
+  try {
+    const updated = await updateMutation.mutateAsync(payload)
+    emit('message-edited', updated)
+  }
+  catch (err) {
+    const normalized = err instanceof Error ? err : new Error('Failed to edit message')
+    emit('message-error', normalized)
+  }
+}
+
 async function handleDeleteMessage(messageId: string): Promise<void> {
   try {
     await deleteMutation.mutateAsync({ messageId })
@@ -490,8 +504,10 @@ defineExpose({
                 :sender="participants?.[messages[virtualRow.index]!.sender_id]"
                 :show-avatar="shouldShowAvatar(virtualRow.index)"
                 :show-sender-name="shouldShowSenderName(virtualRow.index)"
+                can-edit
                 can-delete
                 @retry="handleRetryMessage"
+                @edit="handleEditMessage"
                 @delete="handleDeleteMessage"
               />
             </div>

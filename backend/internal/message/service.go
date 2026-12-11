@@ -136,6 +136,55 @@ func (s *Service) ListMessages(ctx context.Context, roomID, userID uuid.UUID, be
 	}, nil
 }
 
+func (s *Service) UpdateMessage(ctx context.Context, roomID, messageID, actorID uuid.UUID, content string) (*MessageResponse, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	trimmed := strings.TrimSpace(content)
+	if trimmed == "" {
+		return nil, EmptyMessage()
+	}
+	if utf8.RuneCountInString(trimmed) > MaxContentLength {
+		return nil, MessageTooLong()
+	}
+
+	isMember, err := s.rooms.IsMember(ctx, roomID, actorID)
+	if err != nil {
+		return nil, apperr.Internal("failed to verify room membership", fmt.Errorf("check membership room %s user %s: %w", roomID, actorID, err))
+	}
+	if !isMember {
+		return nil, room.NotRoomMember(fmt.Errorf("room %s user %s: %w", roomID, actorID, room.ErrNotRoomMember))
+	}
+
+	msg, err := s.repo.FindByID(ctx, roomID, messageID)
+	if err != nil {
+		if errors.Is(err, ErrMessageNotFound) {
+			return nil, MessageNotFound(fmt.Errorf("room %s message %s: %w", roomID, messageID, err))
+		}
+		return nil, apperr.Internal("failed to load message", fmt.Errorf("find message %s: %w", messageID, err))
+	}
+	if msg.SenderID != actorID {
+		return nil, NotMessageSender()
+	}
+
+	updated, err := s.repo.UpdateContent(ctx, roomID, messageID, trimmed)
+	if err != nil {
+		if errors.Is(err, ErrMessageNotFound) {
+			return nil, MessageNotFound(fmt.Errorf("room %s message %s: %w", roomID, messageID, err))
+		}
+		return nil, apperr.Internal("failed to update message", fmt.Errorf("update message %s: %w", messageID, err))
+	}
+
+	resp := toMessageResponse(updated)
+	if s.notifier != nil {
+		if memberIDs, err := s.rooms.ListMemberIDs(ctx, roomID); err == nil {
+			s.notifier.SendToUsers(memberIDs, realtime.NewEvent(realtime.EventMessageUpdated, resp))
+		}
+	}
+	return &resp, nil
+}
+
 func (s *Service) DeleteMessage(ctx context.Context, roomID, messageID, actorID uuid.UUID) error {
 	if err := ctx.Err(); err != nil {
 		return err

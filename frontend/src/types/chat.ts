@@ -4,6 +4,7 @@ export interface MessageDTO {
   sender_id: string
   content: string
   created_at: string
+  updated_at?: string
 }
 
 export type MessageDeliveryStatus = 'sending' | 'sent' | 'failed'
@@ -16,6 +17,10 @@ export interface ChatMessage extends MessageDTO {
 }
 
 export interface SendMessageRequest {
+  content: string
+}
+
+export interface UpdateMessageRequest {
   content: string
 }
 
@@ -58,6 +63,11 @@ export interface SenderProfile {
 export type RealtimeEvent =
   | {
       type: 'message.created'
+      payload: MessageDTO
+      timestamp: string
+    }
+  | {
+      type: 'message.updated'
       payload: MessageDTO
       timestamp: string
     }
