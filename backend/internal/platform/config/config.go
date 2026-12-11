@@ -3,15 +3,18 @@ package config
 import (
 	"fmt"
 	"os"
+	"time"
 )
 
 type Config struct {
-	Port        string
-	GinMode     string
-	DatabaseURL string
+	Port         string
+	GinMode      string
+	DatabaseURL  string
+	JWTSecret    string
+	JWTExpiresIn time.Duration
 }
 
-func Load() *Config {
+func Load() (*Config, error) {
 	port := getEnv("PORT", "8080")
 	ginMode := getEnv("GIN_MODE", "debug")
 
@@ -29,11 +32,27 @@ func Load() *Config {
 		)
 	}
 
-	return &Config{
-		Port:        port,
-		GinMode:     ginMode,
-		DatabaseURL: dbURL,
+	jwtSecret := os.Getenv("JWT_SECRET")
+	if jwtSecret == "" {
+		if ginMode == "release" {
+			return nil, fmt.Errorf("JWT_SECRET is required in release mode")
+		}
+		jwtSecret = "dev-insecure-jwt-secret-change-me"
 	}
+
+	expiresInStr := getEnv("JWT_EXPIRES_IN", "24h")
+	jwtExpiresIn, err := time.ParseDuration(expiresInStr)
+	if err != nil {
+		return nil, fmt.Errorf("invalid JWT_EXPIRES_IN %q: %w", expiresInStr, err)
+	}
+
+	return &Config{
+		Port:         port,
+		GinMode:      ginMode,
+		DatabaseURL:  dbURL,
+		JWTSecret:    jwtSecret,
+		JWTExpiresIn: jwtExpiresIn,
+	}, nil
 }
 
 func getEnv(key, fallback string) string {
