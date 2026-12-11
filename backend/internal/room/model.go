@@ -27,7 +27,6 @@ type Room struct {
 	Type      RoomType     `gorm:"size:16;not null" json:"type"`
 	Name      string       `gorm:"size:100" json:"name,omitempty"`
 	DirectKey *string      `gorm:"size:80" json:"-"`
-	CreatedBy uuid.UUID    `gorm:"type:uuid;not null;index" json:"created_by"`
 	Members   []RoomMember `gorm:"foreignKey:RoomID" json:"members,omitempty"`
 }
 

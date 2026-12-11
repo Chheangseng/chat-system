@@ -25,7 +25,7 @@ type RoomResponse struct {
 	ID        uuid.UUID        `json:"id"`
 	Type      RoomType         `json:"type"`
 	Name      string           `json:"name,omitempty"`
-	CreatedBy uuid.UUID        `json:"created_by"`
+	CreatedBy *uuid.UUID       `json:"created_by,omitempty"`
 	CreatedAt time.Time        `json:"created_at"`
 	Members   []MemberResponse `json:"members,omitempty"`
 }

@@ -5,6 +5,7 @@ import (
 
 	"github.com/Chheangseng/chat-system/backend/internal/platform/apperr"
 	"github.com/Chheangseng/chat-system/backend/internal/platform/auth"
+	"github.com/Chheangseng/chat-system/backend/internal/platform/model"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
@@ -32,6 +33,7 @@ func AuthMiddleware(jwtManager *auth.JWTManager) gin.HandlerFunc {
 
 		c.Set(contextUserIDKey, claims.UserID)
 		c.Set(contextUsernameKey, claims.Username)
+		c.Request = c.Request.WithContext(model.WithActorID(c.Request.Context(), claims.UserID))
 		c.Next()
 	}
 }

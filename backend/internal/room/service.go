@@ -63,8 +63,8 @@ func (s *Service) CreateDirectRoom(ctx context.Context, creatorID, targetUserID 
 	rm := &Room{
 		Type:      RoomTypeDirect,
 		DirectKey: &directKey,
-		CreatedBy: creatorID,
 	}
+	rm.CreatedBy = &creatorID
 	owner := &RoomMember{
 		UserID:   creatorID,
 		Role:     RoleOwner,
@@ -129,10 +129,10 @@ func (s *Service) CreateGroupRoom(ctx context.Context, creatorID uuid.UUID, req 
 	}
 
 	rm := &Room{
-		Type:      RoomTypeGroup,
-		Name:      name,
-		CreatedBy: creatorID,
+		Type: RoomTypeGroup,
+		Name: name,
 	}
+	rm.CreatedBy = &creatorID
 	owner := &RoomMember{
 		UserID:   creatorID,
 		Role:     RoleOwner,
