@@ -10,6 +10,7 @@
     "build": "npm run build:api && npm run build:ui",
     "build:api": "go -C backend build ./cmd/api",
     "build:ui": "pnpm --dir frontend build",
+    "swagger": "cd backend && go run github.com/swaggo/swag/cmd/swag@v1.16.6 init -g cmd/api/main.go -o docs --parseDependency --parseInternal",
     "test:api": "go -C backend test ./...",
     "typecheck:ui": "pnpm --dir frontend typecheck"
   },

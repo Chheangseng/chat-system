@@ -21,11 +21,23 @@ import (
 	"github.com/Chheangseng/chat-system/backend/internal/user"
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
+
+	_ "github.com/Chheangseng/chat-system/backend/docs"
 )
 
 func init() {
 	time.Local = time.UTC
 }
+
+//	@title						Chat System API
+//	@version					1.0
+//	@description				REST API for the chat system. Real-time events are delivered over WebSocket at `GET /ws` (auth via `Authorization: Bearer` header or `?token=`); it is not described in this spec.
+//	@host						localhost:8080
+//	@schemes					http https
+//	@securityDefinitions.apikey	BearerAuth
+//	@in							header
+//	@name						Authorization
+//	@description				Type "Bearer" followed by a space and the JWT access token.
 
 func main() {
 	_ = godotenv.Load()
@@ -77,6 +89,7 @@ func main() {
 		InviteHandler:  invite.NewHandler(inviteService),
 		MessageHandler: message.NewHandler(messageService),
 		WSHandler:      realtime.NewHandler(hub, jwtManager, messageService),
+		EnableSwagger:  cfg.GinMode != gin.ReleaseMode,
 	})
 
 	srv := &http.Server{

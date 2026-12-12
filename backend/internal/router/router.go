@@ -11,6 +11,8 @@ import (
 	"github.com/Chheangseng/chat-system/backend/internal/room"
 	"github.com/Chheangseng/chat-system/backend/internal/user"
 	"github.com/gin-gonic/gin"
+	swaggerFiles "github.com/swaggo/files"
+	ginSwagger "github.com/swaggo/gin-swagger"
 	"gorm.io/gorm"
 )
 
@@ -22,12 +24,27 @@ type Dependencies struct {
 	InviteHandler  *invite.Handler
 	MessageHandler *message.Handler
 	WSHandler      *realtime.Handler
+
+	// EnableSwagger exposes Swagger UI at /swagger/index.html.
+	EnableSwagger bool
 }
 
 func New(deps Dependencies) *gin.Engine {
 	r := gin.New()
 	r.Use(httpx.RequestIDMiddleware(), gin.Logger(), gin.Recovery(), httpx.ErrorHandlerMiddleware())
 
+	if deps.EnableSwagger {
+		r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
+	}
+
+	// Health godoc
+	//
+	//	@Summary	Health check
+	//	@Tags		health
+	//	@Produce	json
+	//	@Success	200	{object}	map[string]string
+	//	@Failure	503	{object}	map[string]string
+	//	@Router		/health [get]
 	r.GET("/health", func(c *gin.Context) {
 		sqlDB, err := deps.DB.DB()
 		if err != nil {

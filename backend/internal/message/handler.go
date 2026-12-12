@@ -16,6 +16,20 @@ func NewHandler(service *Service) *Handler {
 	return &Handler{service: service}
 }
 
+// SendMessage godoc
+//
+//	@Summary		Send a message to a room
+//	@Tags			messages
+//	@Accept			json
+//	@Produce		json
+//	@Security		BearerAuth
+//	@Param			roomId	path		string				true	"Room ID (UUID)"
+//	@Param			body	body		SendMessageRequest	true	"Message"
+//	@Success		201		{object}	httpx.Response[MessageResponse]
+//	@Failure		400		{object}	httpx.ErrorResponse
+//	@Failure		401		{object}	httpx.ErrorResponse
+//	@Failure		403		{object}	httpx.ErrorResponse
+//	@Router			/api/v1/rooms/{roomId}/messages [post]
 func (h *Handler) SendMessage(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
@@ -43,6 +57,20 @@ func (h *Handler) SendMessage(c *gin.Context) {
 	httpx.Created(c, resp)
 }
 
+// ListMessages godoc
+//
+//	@Summary		List messages in a room
+//	@Tags			messages
+//	@Produce		json
+//	@Security		BearerAuth
+//	@Param			roomId	path		string	true	"Room ID (UUID)"
+//	@Param			before	query		string	false	"Cursor (UUID)"
+//	@Param			limit	query		int		false	"Page size (1-100)"
+//	@Success		200		{object}	httpx.Response[httpx.CursorData[MessageResponse]]
+//	@Failure		400		{object}	httpx.ErrorResponse
+//	@Failure		401		{object}	httpx.ErrorResponse
+//	@Failure		403		{object}	httpx.ErrorResponse
+//	@Router			/api/v1/rooms/{roomId}/messages [get]
 func (h *Handler) ListMessages(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
@@ -90,6 +118,22 @@ func (h *Handler) ListMessages(c *gin.Context) {
 	})
 }
 
+// UpdateMessage godoc
+//
+//	@Summary		Edit a message (author only)
+//	@Tags			messages
+//	@Accept			json
+//	@Produce		json
+//	@Security		BearerAuth
+//	@Param			roomId		path		string					true	"Room ID (UUID)"
+//	@Param			messageId	path		string					true	"Message ID (UUID)"
+//	@Param			body		body		UpdateMessageRequest	true	"New content"
+//	@Success		200			{object}	httpx.Response[MessageResponse]
+//	@Failure		400			{object}	httpx.ErrorResponse
+//	@Failure		401			{object}	httpx.ErrorResponse
+//	@Failure		403			{object}	httpx.ErrorResponse
+//	@Failure		404			{object}	httpx.ErrorResponse
+//	@Router			/api/v1/rooms/{roomId}/messages/{messageId} [patch]
 func (h *Handler) UpdateMessage(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
@@ -123,6 +167,20 @@ func (h *Handler) UpdateMessage(c *gin.Context) {
 	httpx.OK(c, resp)
 }
 
+// DeleteMessage godoc
+//
+//	@Summary		Delete a message (author only)
+//	@Tags			messages
+//	@Produce		json
+//	@Security		BearerAuth
+//	@Param			roomId		path		string	true	"Room ID (UUID)"
+//	@Param			messageId	path		string	true	"Message ID (UUID)"
+//	@Success		200			{object}	httpx.Response[map[string]bool]
+//	@Failure		400			{object}	httpx.ErrorResponse
+//	@Failure		401			{object}	httpx.ErrorResponse
+//	@Failure		403			{object}	httpx.ErrorResponse
+//	@Failure		404			{object}	httpx.ErrorResponse
+//	@Router			/api/v1/rooms/{roomId}/messages/{messageId} [delete]
 func (h *Handler) DeleteMessage(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
