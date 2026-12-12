@@ -1,35 +1,75 @@
 <script setup lang="ts">
 import type { RealtimeEvent } from '@/types/chat'
-import { Loader2, MessageSquare, Wifi, WifiOff } from 'lucide-vue-next'
+import { useQueryClient } from '@tanstack/vue-query'
+import { Info, Loader2, MessageSquare, Wifi, WifiOff } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { setUnauthorizedHandler } from '@/api/client'
 import AuthView from '@/components/auth/AuthView.vue'
 import MessageList from '@/components/chat/MessageList.vue'
+import NewDirectDialog from '@/components/chat/NewDirectDialog.vue'
+import NewGroupDialog from '@/components/chat/NewGroupDialog.vue'
+import RoomDetailsPanel from '@/components/chat/RoomDetailsPanel.vue'
 import RoomSidebar from '@/components/chat/RoomSidebar.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/dialog'
 import { Toaster } from '@/components/ui/toast'
 import { useAuth } from '@/composables/useAuth'
 import { useChatSocket } from '@/composables/useChatSocket'
-import { useRooms } from '@/composables/useRooms'
+import { inviteKeys } from '@/composables/useInvites'
+import { roomKeys, useRooms } from '@/composables/useRooms'
 import { useToast } from '@/composables/useToast'
+import { ApiError } from '@/types/api'
+import { errorMessage, roomLabel, shortId } from '@/lib/users'
 
 const { token, user, isAuthenticated, isRestoringSession, logout } = useAuth()
 const { toast } = useToast()
+const queryClient = useQueryClient()
 const {
   rooms,
   isPending: isLoadingRooms,
   refetch: refetchRooms,
+  hasNextPage: hasMoreRooms,
+  isFetchingNextPage: isLoadingMoreRooms,
+  fetchNextPage: fetchMoreRooms,
+  removeRoomFromCache,
   createGroupMutation,
+  createDirectMutation,
 } = useRooms(isAuthenticated)
 
 const selectedRoomId = ref('')
 const lastError = ref<string | null>(null)
 const messageListRef = ref<InstanceType<typeof MessageList> | null>(null)
+const showDetails = ref(false)
+const showNewGroup = ref(false)
+const showNewDirect = ref(false)
 
 const selectedRoom = computed(
   () => rooms.value.find(r => r.id === selectedRoomId.value) ?? null,
 )
+
+function invalidateRoom(roomId: string): void {
+  void queryClient.invalidateQueries({ queryKey: roomKeys.detail(roomId) })
+  void queryClient.invalidateQueries({ queryKey: roomKeys.invites(roomId) })
+}
+
+/** The current user is no longer in this room (left or was removed). */
+function handleRoomGone(roomId: string, message?: string): void {
+  const wasSelected = selectedRoomId.value === roomId
+  const label = rooms.value.find(r => r.id === roomId)
+  removeRoomFromCache(roomId)
+  if (wasSelected) {
+    selectedRoomId.value = rooms.value.find(r => r.id !== roomId)?.id ?? ''
+    showDetails.value = false
+  }
+  if (message) {
+    toast({
+      title: message,
+      description: label ? roomLabel(label, user.value?.id) : undefined,
+      variant: 'destructive',
+    })
+  }
+}
 
 const { status: wsStatus, connect, disconnect } = useChatSocket({
   onEvent: handleRealtimeEvent,
@@ -50,8 +90,27 @@ function handleRealtimeEvent(event: RealtimeEvent): void {
   else if (event.type === 'message.deleted') {
     list?.removeMessage(event.payload.message_id)
   }
-  else if (event.type === 'invite.accepted' || event.type === 'member.left' || event.type === 'member.removed') {
+  else if (event.type === 'invite.received') {
+    void queryClient.invalidateQueries({ queryKey: inviteKeys.pending })
+    toast({
+      title: 'New invite',
+      description: `User ${shortId(event.payload.inviter_id)} invited you to a room.`,
+    })
+  }
+  else if (event.type === 'invite.accepted') {
+    invalidateRoom(event.payload.room_id)
     void refetchRooms()
+  }
+  else if (event.type === 'member.left') {
+    invalidateRoom(event.payload.room_id)
+  }
+  else if (event.type === 'member.removed') {
+    if (event.payload.user_id === user.value?.id) {
+      handleRoomGone(event.payload.room_id, 'You were removed from a room')
+    }
+    else {
+      invalidateRoom(event.payload.room_id)
+    }
   }
   else if (event.type === 'error') {
     lastError.value = event.payload.message
@@ -82,15 +141,50 @@ watch(
   { immediate: true },
 )
 
-async function handleCreateGroup(name: string): Promise<void> {
-  lastError.value = null
+async function handleCreateGroup(payload: { name: string, inviteeIds: string[] }): Promise<void> {
   try {
-    const created = await createGroupMutation.mutateAsync({ name })
+    const created = await createGroupMutation.mutateAsync(payload)
     selectedRoomId.value = created.id
+    showNewGroup.value = false
+    toast({
+      title: 'Group created',
+      description: payload.inviteeIds.length
+        ? `${payload.inviteeIds.length} invite${payload.inviteeIds.length === 1 ? '' : 's'} sent.`
+        : undefined,
+    })
   }
   catch (err) {
-    lastError.value = err instanceof Error ? err.message : 'Failed to create group'
+    toast({ title: 'Could not create group', description: errorMessage(err, 'Please try again.'), variant: 'destructive' })
   }
+}
+
+async function handleCreateDirect(payload: { targetUserId: string }): Promise<void> {
+  try {
+    const created = await createDirectMutation.mutateAsync(payload)
+    selectedRoomId.value = created.id
+    showNewDirect.value = false
+    toast({ title: 'Direct message started', description: 'They\'ll get an invite to join.' })
+  }
+  catch (err) {
+    if (err instanceof ApiError && err.status === 409) {
+      const target = payload.targetUserId.toLowerCase()
+      const existing = rooms.value.find(
+        r => r.type === 'direct' && r.members?.some(m => m.user_id.toLowerCase() === target),
+      )
+      if (existing) {
+        selectedRoomId.value = existing.id
+        showNewDirect.value = false
+        toast({ title: 'Opened your existing conversation' })
+        return
+      }
+    }
+    toast({ title: 'Could not start direct message', description: errorMessage(err, 'Please try again.'), variant: 'destructive' })
+  }
+}
+
+function handleInviteAccepted(roomId: string): void {
+  selectedRoomId.value = roomId
+  void refetchRooms()
 }
 
 function handleLogout(): void {
@@ -141,18 +235,30 @@ onBeforeUnmount(() => {
       <div class="flex items-center gap-2.5">
         <h1 class="text-sm font-semibold tracking-tight">Chat System</h1>
         <Badge v-if="selectedRoom" variant="outline" class="text-[11px]">
-          {{ selectedRoom.name || `Room ${selectedRoom.id.slice(0, 6)}` }}
+          {{ roomLabel(selectedRoom, user.id) }}
         </Badge>
       </div>
 
-      <Badge
-        :variant="wsStatus === 'connected' ? 'default' : 'secondary'"
-        class="gap-1.5 text-[11px]"
-      >
-        <Wifi v-if="wsStatus === 'connected'" class="size-3" />
-        <WifiOff v-else class="size-3" />
-        WS: {{ wsStatus }}
-      </Badge>
+      <div class="flex items-center gap-2">
+        <Badge
+          :variant="wsStatus === 'connected' ? 'default' : 'secondary'"
+          class="gap-1.5 text-[11px]"
+        >
+          <Wifi v-if="wsStatus === 'connected'" class="size-3" />
+          <WifiOff v-else class="size-3" />
+          WS: {{ wsStatus }}
+        </Badge>
+        <Button
+          v-if="selectedRoomId"
+          :variant="showDetails ? 'secondary' : 'ghost'"
+          size="icon-sm"
+          aria-label="Room details"
+          :aria-pressed="showDetails"
+          @click="showDetails = !showDetails"
+        >
+          <Info class="size-4" />
+        </Button>
+      </div>
     </header>
 
     <div
@@ -171,10 +277,14 @@ onBeforeUnmount(() => {
         :rooms="rooms"
         :selected-room-id="selectedRoomId"
         :is-loading="isLoadingRooms"
-        :is-creating-group="createGroupMutation.isPending.value"
+        :has-more="hasMoreRooms"
+        :is-loading-more="isLoadingMoreRooms"
         @select="(id) => (selectedRoomId = id)"
-        @create-group="handleCreateGroup"
+        @new-group="showNewGroup = true"
+        @new-direct="showNewDirect = true"
+        @invite-accepted="handleInviteAccepted"
         @refresh="refetchRooms()"
+        @load-more="fetchMoreRooms()"
         @logout="handleLogout"
       />
 
@@ -195,8 +305,30 @@ onBeforeUnmount(() => {
           <p class="text-xs">Choose a conversation from the sidebar to start messaging.</p>
         </div>
       </main>
+
+      <RoomDetailsPanel
+        v-if="showDetails && selectedRoomId"
+        :room-id="selectedRoomId"
+        :current-user="user"
+        @close="showDetails = false"
+        @left="(roomId) => handleRoomGone(roomId)"
+      />
     </div>
+
+    <NewGroupDialog
+      v-model:open="showNewGroup"
+      :is-pending="createGroupMutation.isPending.value"
+      :current-user-id="user.id"
+      @submit="handleCreateGroup"
+    />
+    <NewDirectDialog
+      v-model:open="showNewDirect"
+      :is-pending="createDirectMutation.isPending.value"
+      :current-user-id="user.id"
+      @submit="handleCreateDirect"
+    />
   </div>
 
+  <ConfirmDialog />
   <Toaster />
 </template>

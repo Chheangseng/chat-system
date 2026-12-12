@@ -1,47 +1,50 @@
 <script setup lang="ts">
 import type { RoomDTO, UserDTO } from '@/types/chat'
-import { Hash, Loader2, LogOut, Plus, RefreshCw, User, Users } from 'lucide-vue-next'
-import { ref } from 'vue'
+import { Copy, Hash, Loader2, LogOut, MessageCircle, Plus, RefreshCw, User, Users } from 'lucide-vue-next'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useToast } from '@/composables/useToast'
 import { cn } from '@/lib/utils'
+import { roomLabel } from '@/lib/users'
+import PendingInvites from './PendingInvites.vue'
 
 const props = defineProps<{
   user: UserDTO
   rooms: RoomDTO[]
   selectedRoomId: string
   isLoading: boolean
-  isCreatingGroup: boolean
+  hasMore: boolean
+  isLoadingMore: boolean
 }>()
 
 const emit = defineEmits<{
-  select: [roomId: string]
-  'create-group': [name: string]
-  refresh: []
-  logout: []
+  'select': [roomId: string]
+  'new-group': []
+  'new-direct': []
+  'invite-accepted': [roomId: string]
+  'refresh': []
+  'load-more': []
+  'logout': []
 }>()
 
-const showCreateForm = ref(false)
-const newGroupName = ref('')
+const { toast } = useToast()
 
-function handleCreateGroup(): void {
-  const name = newGroupName.value.trim()
-  if (!name) {
-    return
+async function copyMyId(): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(props.user.id)
+    toast({ title: 'Your user ID was copied', description: 'Share it so others can invite or message you.' })
   }
-  emit('create-group', name)
-  newGroupName.value = ''
-  showCreateForm.value = false
-}
-
-function roomLabel(room: RoomDTO): string {
-  if (room.name) {
-    return room.name
+  catch {
+    toast({ title: 'Could not copy', description: props.user.id, variant: 'destructive' })
   }
-  return room.type === 'direct' ? `Direct (${room.id.slice(0, 6)})` : `Room ${room.id.slice(0, 6)}`
 }
 
 function userInitials(username: string): string {
@@ -65,35 +68,25 @@ function userInitials(username: string): string {
         >
           <RefreshCw class="size-3.5" />
         </Button>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="New group room"
-          @click="showCreateForm = !showCreateForm"
-        >
-          <Plus class="size-4" />
-        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger as-child>
+            <Button variant="ghost" size="icon-sm" aria-label="New conversation">
+              <Plus class="size-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem @select="emit('new-group')">
+              <Users /> New group
+            </DropdownMenuItem>
+            <DropdownMenuItem @select="emit('new-direct')">
+              <MessageCircle /> New direct message
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </div>
 
-    <!-- Inline New Group Form -->
-    <form
-      v-if="showCreateForm"
-      class="flex items-center gap-1.5 border-b bg-background p-2"
-      @submit.prevent="handleCreateGroup"
-    >
-      <Input
-        v-model="newGroupName"
-        placeholder="Group name…"
-        class="h-8 text-xs"
-        maxlength="100"
-        required
-      />
-      <Button type="submit" size="sm" :disabled="isCreatingGroup">
-        <Loader2 v-if="isCreatingGroup" class="size-3.5 animate-spin" />
-        <span v-else>Add</span>
-      </Button>
-    </form>
+    <PendingInvites @joined="(roomId) => emit('invite-accepted', roomId)" />
 
     <!-- Room List -->
     <ScrollArea class="min-h-0 flex-1">
@@ -105,7 +98,7 @@ function userInitials(username: string): string {
         v-else-if="rooms.length === 0"
         class="p-4 text-center text-xs text-muted-foreground"
       >
-        No rooms yet. Click <strong>+</strong> above to create a group room.
+        No rooms yet. Click <strong>+</strong> above to start a group or a direct message.
       </div>
 
       <nav v-else class="space-y-0.5 p-2" aria-label="Rooms">
@@ -126,8 +119,20 @@ function userInitials(username: string): string {
           <Users v-if="room.type === 'group'" class="size-4 shrink-0 opacity-75" />
           <User v-else-if="room.type === 'direct'" class="size-4 shrink-0 opacity-75" />
           <Hash v-else class="size-4 shrink-0 opacity-75" />
-          <span class="truncate">{{ roomLabel(room) }}</span>
+          <span class="truncate">{{ roomLabel(room, user.id) }}</span>
         </button>
+
+        <Button
+          v-if="hasMore"
+          variant="ghost"
+          size="sm"
+          class="mt-1 h-7 w-full text-xs"
+          :disabled="isLoadingMore"
+          @click="emit('load-more')"
+        >
+          <Loader2 v-if="isLoadingMore" class="size-3 animate-spin" />
+          Load more rooms
+        </Button>
       </nav>
     </ScrollArea>
 
@@ -142,14 +147,25 @@ function userInitials(username: string): string {
           <p class="truncate text-[10px] text-muted-foreground">{{ user.email }}</p>
         </div>
       </div>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label="Sign out"
-        @click="emit('logout')"
-      >
-        <LogOut class="size-3.5" />
-      </Button>
+      <div class="flex items-center">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Copy my user ID"
+          title="Copy my user ID"
+          @click="copyMyId"
+        >
+          <Copy class="size-3.5" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Sign out"
+          @click="emit('logout')"
+        >
+          <LogOut class="size-3.5" />
+        </Button>
+      </div>
     </div>
   </aside>
 </template>

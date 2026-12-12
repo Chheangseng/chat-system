@@ -29,6 +29,26 @@ export function createGroupRoom(payload: {
   })
 }
 
+export function fetchRoom(roomId: string, signal?: AbortSignal): Promise<RoomDTO> {
+  return apiRequest<RoomDTO>(`/rooms/${encodeURIComponent(roomId)}`, {
+    method: 'GET',
+    signal,
+  })
+}
+
+export function leaveRoom(roomId: string): Promise<Record<string, boolean>> {
+  return apiRequest<Record<string, boolean>>(`/rooms/${encodeURIComponent(roomId)}/leave`, {
+    method: 'POST',
+  })
+}
+
+export function removeMember(roomId: string, userId: string): Promise<Record<string, boolean>> {
+  return apiRequest<Record<string, boolean>>(
+    `/rooms/${encodeURIComponent(roomId)}/members/${encodeURIComponent(userId)}`,
+    { method: 'DELETE' },
+  )
+}
+
 export function createDirectRoom(targetUserId: string): Promise<RoomDTO> {
   return apiRequest<RoomDTO>('/rooms/direct', {
     method: 'POST',

@@ -1,44 +1,124 @@
+import type { InfiniteData } from '@tanstack/vue-query'
 import type { MaybeRefOrGetter } from 'vue'
 import type { CursorData } from '@/types/api'
 import type { RoomDTO } from '@/types/chat'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, toValue } from 'vue'
-import { createDirectRoom, createGroupRoom, fetchRooms } from '@/api/rooms'
+import {
+  createDirectRoom,
+  createGroupRoom,
+  fetchRoom,
+  fetchRooms,
+  leaveRoom,
+  removeMember,
+} from '@/api/rooms'
+
+const ROOMS_PAGE_SIZE = 50
 
 export const roomKeys = {
   all: ['rooms'] as const,
+  list: ['rooms', 'list'] as const,
+  detail: (roomId: string) => ['rooms', 'detail', roomId] as const,
+  invites: (roomId: string) => ['rooms', 'invites', roomId] as const,
 }
+
+type RoomPages = InfiniteData<CursorData<RoomDTO>, string | undefined>
 
 export function useRooms(enabled: MaybeRefOrGetter<boolean> = true) {
   const queryClient = useQueryClient()
 
-  const query = useQuery<CursorData<RoomDTO>, Error>({
-    queryKey: roomKeys.all,
-    queryFn: ({ signal }) => fetchRooms({ limit: 50, signal }),
+  const query = useInfiniteQuery({
+    queryKey: roomKeys.list,
+    queryFn: ({ pageParam, signal }) =>
+      fetchRooms({ before: pageParam, limit: ROOMS_PAGE_SIZE, signal }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: lastPage => (lastPage.hasMore ? lastPage.nextCursor : undefined),
     enabled: computed(() => toValue(enabled)),
     staleTime: 30_000,
   })
 
-  const rooms = computed<RoomDTO[]>(() => query.data.value?.items ?? [])
+  const rooms = computed<RoomDTO[]>(() => {
+    const seen = new Set<string>()
+    const out: RoomDTO[] = []
+    for (const page of query.data.value?.pages ?? []) {
+      for (const room of page.items) {
+        if (!seen.has(room.id)) {
+          seen.add(room.id)
+          out.push(room)
+        }
+      }
+    }
+    return out
+  })
 
-  const createGroupMutation = useMutation<RoomDTO, Error, { name: string }>({
-    mutationFn: ({ name }) => createGroupRoom({ name: name.trim() }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: roomKeys.all })
-    },
+  function invalidateRooms(): void {
+    void queryClient.invalidateQueries({ queryKey: roomKeys.all })
+  }
+
+  /** Optimistically drop a room from the cached list (after leaving or being removed). */
+  function removeRoomFromCache(roomId: string): void {
+    queryClient.setQueryData<RoomPages>(roomKeys.list, (data) => {
+      if (!data) {
+        return data
+      }
+      return {
+        ...data,
+        pages: data.pages.map(page => ({
+          ...page,
+          items: page.items.filter(room => room.id !== roomId),
+        })),
+      }
+    })
+    queryClient.removeQueries({ queryKey: roomKeys.detail(roomId) })
+    queryClient.removeQueries({ queryKey: roomKeys.invites(roomId) })
+  }
+
+  const createGroupMutation = useMutation<RoomDTO, Error, { name: string, inviteeIds?: string[] }>({
+    mutationFn: ({ name, inviteeIds }) =>
+      createGroupRoom({
+        name: name.trim(),
+        invitee_ids: inviteeIds && inviteeIds.length > 0 ? inviteeIds : undefined,
+      }),
+    onSuccess: invalidateRooms,
   })
 
   const createDirectMutation = useMutation<RoomDTO, Error, { targetUserId: string }>({
     mutationFn: ({ targetUserId }) => createDirectRoom(targetUserId.trim()),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: roomKeys.all })
+    onSuccess: invalidateRooms,
+  })
+
+  const leaveMutation = useMutation<unknown, Error, { roomId: string }>({
+    mutationFn: ({ roomId }) => leaveRoom(roomId),
+    onSuccess: (_data, { roomId }) => {
+      removeRoomFromCache(roomId)
+      invalidateRooms()
+    },
+  })
+
+  const removeMemberMutation = useMutation<unknown, Error, { roomId: string, userId: string }>({
+    mutationFn: ({ roomId, userId }) => removeMember(roomId, userId),
+    onSuccess: (_data, { roomId }) => {
+      void queryClient.invalidateQueries({ queryKey: roomKeys.detail(roomId) })
     },
   })
 
   return {
     ...query,
     rooms,
+    removeRoomFromCache,
+    invalidateRooms,
     createGroupMutation,
     createDirectMutation,
+    leaveMutation,
+    removeMemberMutation,
   }
+}
+
+export function useRoomDetail(roomId: MaybeRefOrGetter<string | null | undefined>) {
+  return useQuery<RoomDTO, Error>({
+    queryKey: computed(() => roomKeys.detail(toValue(roomId) ?? '')),
+    queryFn: ({ signal }) => fetchRoom(toValue(roomId) as string, signal),
+    enabled: computed(() => Boolean(toValue(roomId))),
+    staleTime: 15_000,
+  })
 }

@@ -54,6 +54,23 @@ export interface RoomDTO {
   members?: RoomMemberDTO[]
 }
 
+export type InviteStatus = 'pending' | 'accepted' | 'declined' | 'revoked'
+
+export interface InviteDTO {
+  id: string
+  room_id: string
+  inviter_id: string
+  invitee_id: string
+  status: InviteStatus
+  created_at: string
+  responded_at?: string
+}
+
+export interface MemberEventPayload {
+  room_id: string
+  user_id: string
+}
+
 export interface SenderProfile {
   id: string
   name: string
@@ -77,8 +94,13 @@ export type RealtimeEvent =
       timestamp: string
     }
   | {
-      type: 'invite.received' | 'invite.accepted' | 'member.left' | 'member.removed'
-      payload: Record<string, unknown>
+      type: 'invite.received' | 'invite.accepted'
+      payload: InviteDTO
+      timestamp: string
+    }
+  | {
+      type: 'member.left' | 'member.removed'
+      payload: MemberEventPayload
       timestamp: string
     }
   | {
