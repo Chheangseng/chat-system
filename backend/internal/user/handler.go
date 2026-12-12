@@ -4,6 +4,7 @@ import (
 	"github.com/Chheangseng/chat-system/backend/internal/platform/auth"
 	"github.com/Chheangseng/chat-system/backend/internal/platform/httpx"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
 
 type Handler struct {
@@ -91,4 +92,92 @@ func (h *Handler) Me(c *gin.Context) {
 	}
 
 	httpx.OK(c, resp)
+}
+
+// UpdateMe godoc
+//
+//	@Summary		Update current user profile
+//	@Tags			users
+//	@Accept			json
+//	@Produce		json
+//	@Security		BearerAuth
+//	@Param			body	body		UpdateMeRequest	true	"Profile fields to update"
+//	@Success		200		{object}	httpx.Response[UserResponse]
+//	@Failure		400		{object}	httpx.ErrorResponse
+//	@Failure		401		{object}	httpx.ErrorResponse
+//	@Failure		409		{object}	httpx.ErrorResponse
+//	@Router			/api/v1/users/me [patch]
+func (h *Handler) UpdateMe(c *gin.Context) {
+	userID, ok := httpx.CurrentUserID(c)
+	if !ok {
+		_ = c.Error(auth.Unauthorized())
+		return
+	}
+
+	var req UpdateMeRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		_ = c.Error(err)
+		return
+	}
+
+	resp, err := h.service.UpdateMe(c.Request.Context(), userID, req)
+	if err != nil {
+		_ = c.Error(err)
+		return
+	}
+
+	httpx.OK(c, resp)
+}
+
+// ListUsers godoc
+//
+//	@Summary		List users with cursor pagination
+//	@Tags			users
+//	@Produce		json
+//	@Security		BearerAuth
+//	@Param			before	query		string	false	"Cursor (UUID)"
+//	@Param			limit	query		int		false	"Page size (1-100)"
+//	@Param			q		query		string	false	"Filter by name or email (case-insensitive substring)"
+//	@Success		200		{object}	httpx.Response[httpx.CursorData[PublicUserResponse]]
+//	@Failure		400		{object}	httpx.ErrorResponse
+//	@Failure		401		{object}	httpx.ErrorResponse
+//	@Router			/api/v1/users [get]
+func (h *Handler) ListUsers(c *gin.Context) {
+	if _, ok := httpx.CurrentUserID(c); !ok {
+		_ = c.Error(auth.Unauthorized())
+		return
+	}
+
+	var query ListUsersQuery
+	if err := c.ShouldBindQuery(&query); err != nil {
+		_ = c.Error(err)
+		return
+	}
+
+	var beforeID *uuid.UUID
+	if query.Before != "" {
+		parsed := uuid.MustParse(query.Before)
+		beforeID = &parsed
+	}
+
+	limit := query.Limit
+	if limit == 0 {
+		limit = DefaultPageLimit
+	}
+
+	resp, err := h.service.ListUsers(c.Request.Context(), query.Q, beforeID, limit)
+	if err != nil {
+		_ = c.Error(err)
+		return
+	}
+
+	var nextCursor string
+	if resp.NextCursor != nil {
+		nextCursor = resp.NextCursor.String()
+	}
+	httpx.OK(c, httpx.CursorData[PublicUserResponse]{
+		Items:      resp.Users,
+		NextCursor: nextCursor,
+		HasMore:    resp.HasMore,
+	})
 }

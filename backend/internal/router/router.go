@@ -74,7 +74,9 @@ func New(deps Dependencies) *gin.Engine {
 		protected := v1.Group("")
 		protected.Use(httpx.AuthMiddleware(deps.JWTManager))
 		{
+			protected.GET("/users", deps.UserHandler.ListUsers)
 			protected.GET("/users/me", deps.UserHandler.Me)
+			protected.PATCH("/users/me", deps.UserHandler.UpdateMe)
 
 			// Rooms (1-on-1 and group; joining is strictly via invite acceptance)
 			rooms := protected.Group("/rooms")

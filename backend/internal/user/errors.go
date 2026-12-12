@@ -6,6 +6,7 @@ const (
 	CodeUserNotFound       = "USER_NOT_FOUND"
 	CodeUserAlreadyExists  = "USER_ALREADY_EXISTS"
 	CodeInvalidCredentials = "USER_INVALID_CREDENTIALS"
+	CodeInvalidUserUpdate  = "USER_INVALID_UPDATE"
 )
 
 func UserNotFound(cause error) *apperr.AppError {
@@ -27,4 +28,8 @@ func InvalidCredentials(cause error) *apperr.AppError {
 		cause = ErrInvalidCredentials
 	}
 	return apperr.Unauthorized(CodeInvalidCredentials, "invalid credentials", cause)
+}
+
+func InvalidUserUpdate(message string) *apperr.AppError {
+	return apperr.BadRequest(CodeInvalidUserUpdate, message, nil)
 }

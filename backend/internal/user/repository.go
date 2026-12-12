@@ -3,6 +3,7 @@ package user
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -16,10 +17,13 @@ var (
 
 type Repository interface {
 	Create(ctx context.Context, u *User) error
+	Update(ctx context.Context, u *User) error
 	FindByID(ctx context.Context, id uuid.UUID) (*User, error)
 	FindByIdentifier(ctx context.Context, identifier string) (*User, error)
 	ExistsByUsernameOrEmail(ctx context.Context, username, email string) (bool, error)
+	ExistsByUsernameOrEmailExcludingID(ctx context.Context, excludeID uuid.UUID, username, email *string) (bool, error)
 	ExistsByID(ctx context.Context, id uuid.UUID) (bool, error)
+	List(ctx context.Context, search string, beforeID *uuid.UUID, limit int) ([]User, error)
 }
 
 type GormRepository struct {
@@ -32,6 +36,10 @@ func NewRepository(db *gorm.DB) *GormRepository {
 
 func (r *GormRepository) Create(ctx context.Context, u *User) error {
 	return r.db.WithContext(ctx).Create(u).Error
+}
+
+func (r *GormRepository) Update(ctx context.Context, u *User) error {
+	return r.db.WithContext(ctx).Save(u).Error
 }
 
 func (r *GormRepository) FindByID(ctx context.Context, id uuid.UUID) (*User, error) {
@@ -66,10 +74,47 @@ func (r *GormRepository) ExistsByUsernameOrEmail(ctx context.Context, username, 
 	return exists, err
 }
 
+func (r *GormRepository) ExistsByUsernameOrEmailExcludingID(ctx context.Context, excludeID uuid.UUID, username, email *string) (bool, error) {
+	if username == nil && email == nil {
+		return false, nil
+	}
+	query := r.db.WithContext(ctx).Model(&User{}).Where("id <> ?", excludeID)
+	switch {
+	case username != nil && email != nil:
+		query = query.Where("(username = ? OR email = ?)", *username, *email)
+	case username != nil:
+		query = query.Where("username = ?", *username)
+	default:
+		query = query.Where("email = ?", *email)
+	}
+	var count int64
+	if err := query.Limit(1).Count(&count).Error; err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
 func (r *GormRepository) ExistsByID(ctx context.Context, id uuid.UUID) (bool, error) {
 	var exists bool
 	err := r.db.WithContext(ctx).
 		Raw("SELECT EXISTS(SELECT 1 FROM users WHERE id = ? AND deleted_at IS NULL)", id).
 		Scan(&exists).Error
 	return exists, err
+}
+
+func (r *GormRepository) List(ctx context.Context, search string, beforeID *uuid.UUID, limit int) ([]User, error) {
+	var users []User
+	query := r.db.WithContext(ctx).Model(&User{}).Select("id", "name", "email", "created_at")
+	if search != "" {
+		escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(search)
+		pattern := "%" + escaped + "%"
+		query = query.Where("(name ILIKE ? ESCAPE '\\' OR email ILIKE ? ESCAPE '\\')", pattern, pattern)
+	}
+	if beforeID != nil && *beforeID != uuid.Nil {
+		query = query.Where("id < ?", *beforeID)
+	}
+	if err := query.Order("id DESC").Limit(limit).Find(&users).Error; err != nil {
+		return nil, err
+	}
+	return users, nil
 }

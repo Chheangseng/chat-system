@@ -32,6 +32,17 @@ definitions:
       nextCursor:
         type: string
     type: object
+  github_com_Chheangseng_chat-system_backend_internal_platform_httpx.CursorData-internal_user_PublicUserResponse:
+    properties:
+      hasMore:
+        type: boolean
+      items:
+        items:
+          $ref: '#/definitions/internal_user.PublicUserResponse'
+        type: array
+      nextCursor:
+        type: string
+    type: object
   github_com_Chheangseng_chat-system_backend_internal_platform_httpx.ErrorDetail:
     properties:
       details: {}
@@ -95,6 +106,21 @@ definitions:
         type: string
       data:
         $ref: '#/definitions/github_com_Chheangseng_chat-system_backend_internal_platform_httpx.CursorData-internal_room_RoomResponse'
+      error:
+        $ref: '#/definitions/github_com_Chheangseng_chat-system_backend_internal_platform_httpx.ErrorDetail'
+      message:
+        type: string
+      meta:
+        $ref: '#/definitions/github_com_Chheangseng_chat-system_backend_internal_platform_httpx.Meta'
+      success:
+        type: boolean
+    type: object
+  ? github_com_Chheangseng_chat-system_backend_internal_platform_httpx.Response-github_com_Chheangseng_chat-system_backend_internal_platform_httpx_CursorData-internal_user_PublicUserResponse
+  : properties:
+      code:
+        type: string
+      data:
+        $ref: '#/definitions/github_com_Chheangseng_chat-system_backend_internal_platform_httpx.CursorData-internal_user_PublicUserResponse'
       error:
         $ref: '#/definitions/github_com_Chheangseng_chat-system_backend_internal_platform_httpx.ErrorDetail'
       message:
@@ -347,10 +373,24 @@ definitions:
     - password
     - username
     type: object
+  internal_user.PublicUserResponse:
+    properties:
+      created_at:
+        type: string
+      email:
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+    type: object
   internal_user.RegisterRequest:
     properties:
       email:
         maxLength: 255
+        type: string
+      name:
+        maxLength: 100
         type: string
       password:
         maxLength: 72
@@ -365,6 +405,19 @@ definitions:
     - password
     - username
     type: object
+  internal_user.UpdateMeRequest:
+    properties:
+      email:
+        maxLength: 255
+        type: string
+      name:
+        maxLength: 100
+        type: string
+      username:
+        maxLength: 50
+        minLength: 3
+        type: string
+    type: object
   internal_user.UserResponse:
     properties:
       created_at:
@@ -372,6 +425,8 @@ definitions:
       email:
         type: string
       id:
+        type: string
+      name:
         type: string
       username:
         type: string
@@ -1051,6 +1106,41 @@ paths:
       summary: Create a group room
       tags:
       - rooms
+  /api/v1/users:
+    get:
+      parameters:
+      - description: Cursor (UUID)
+        in: query
+        name: before
+        type: string
+      - description: Page size (1-100)
+        in: query
+        name: limit
+        type: integer
+      - description: Filter by name or email (case-insensitive substring)
+        in: query
+        name: q
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_Chheangseng_chat-system_backend_internal_platform_httpx.Response-github_com_Chheangseng_chat-system_backend_internal_platform_httpx_CursorData-internal_user_PublicUserResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_Chheangseng_chat-system_backend_internal_platform_httpx.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_Chheangseng_chat-system_backend_internal_platform_httpx.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: List users with cursor pagination
+      tags:
+      - users
   /api/v1/users/me:
     get:
       produces:
@@ -1067,6 +1157,40 @@ paths:
       security:
       - BearerAuth: []
       summary: Get current user
+      tags:
+      - users
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Profile fields to update
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/internal_user.UpdateMeRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_Chheangseng_chat-system_backend_internal_platform_httpx.Response-internal_user_UserResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_Chheangseng_chat-system_backend_internal_platform_httpx.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_Chheangseng_chat-system_backend_internal_platform_httpx.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_Chheangseng_chat-system_backend_internal_platform_httpx.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Update current user profile
       tags:
       - users
 schemes:

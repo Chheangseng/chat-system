@@ -1058,6 +1058,62 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/users": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "users"
+                ],
+                "summary": "List users with cursor pagination",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Cursor (UUID)",
+                        "name": "before",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (1-100)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by name or email (case-insensitive substring)",
+                        "name": "q",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Chheangseng_chat-system_backend_internal_platform_httpx.Response-github_com_Chheangseng_chat-system_backend_internal_platform_httpx_CursorData-internal_user_PublicUserResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Chheangseng_chat-system_backend_internal_platform_httpx.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Chheangseng_chat-system_backend_internal_platform_httpx.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/users/me": {
             "get": {
                 "security": [
@@ -1081,6 +1137,60 @@ const docTemplate = `{
                     },
                     "401": {
                         "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Chheangseng_chat-system_backend_internal_platform_httpx.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "users"
+                ],
+                "summary": "Update current user profile",
+                "parameters": [
+                    {
+                        "description": "Profile fields to update",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_user.UpdateMeRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Chheangseng_chat-system_backend_internal_platform_httpx.Response-internal_user_UserResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Chheangseng_chat-system_backend_internal_platform_httpx.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Chheangseng_chat-system_backend_internal_platform_httpx.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/github_com_Chheangseng_chat-system_backend_internal_platform_httpx.ErrorResponse"
                         }
@@ -1134,6 +1244,23 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/internal_room.RoomResponse"
+                    }
+                },
+                "nextCursor": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_Chheangseng_chat-system_backend_internal_platform_httpx.CursorData-internal_user_PublicUserResponse": {
+            "type": "object",
+            "properties": {
+                "hasMore": {
+                    "type": "boolean"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_user.PublicUserResponse"
                     }
                 },
                 "nextCursor": {
@@ -1235,6 +1362,29 @@ const docTemplate = `{
                 },
                 "data": {
                     "$ref": "#/definitions/github_com_Chheangseng_chat-system_backend_internal_platform_httpx.CursorData-internal_room_RoomResponse"
+                },
+                "error": {
+                    "$ref": "#/definitions/github_com_Chheangseng_chat-system_backend_internal_platform_httpx.ErrorDetail"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "meta": {
+                    "$ref": "#/definitions/github_com_Chheangseng_chat-system_backend_internal_platform_httpx.Meta"
+                },
+                "success": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "github_com_Chheangseng_chat-system_backend_internal_platform_httpx.Response-github_com_Chheangseng_chat-system_backend_internal_platform_httpx_CursorData-internal_user_PublicUserResponse": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "data": {
+                    "$ref": "#/definitions/github_com_Chheangseng_chat-system_backend_internal_platform_httpx.CursorData-internal_user_PublicUserResponse"
                 },
                 "error": {
                     "$ref": "#/definitions/github_com_Chheangseng_chat-system_backend_internal_platform_httpx.ErrorDetail"
@@ -1612,6 +1762,23 @@ const docTemplate = `{
                 }
             }
         },
+        "internal_user.PublicUserResponse": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "email": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
         "internal_user.RegisterRequest": {
             "type": "object",
             "required": [
@@ -1624,10 +1791,32 @@ const docTemplate = `{
                     "type": "string",
                     "maxLength": 255
                 },
+                "name": {
+                    "type": "string",
+                    "maxLength": 100
+                },
                 "password": {
                     "type": "string",
                     "maxLength": 72,
                     "minLength": 6
+                },
+                "username": {
+                    "type": "string",
+                    "maxLength": 50,
+                    "minLength": 3
+                }
+            }
+        },
+        "internal_user.UpdateMeRequest": {
+            "type": "object",
+            "properties": {
+                "email": {
+                    "type": "string",
+                    "maxLength": 255
+                },
+                "name": {
+                    "type": "string",
+                    "maxLength": 100
                 },
                 "username": {
                     "type": "string",
@@ -1646,6 +1835,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "id": {
+                    "type": "string"
+                },
+                "name": {
                     "type": "string"
                 },
                 "username": {
