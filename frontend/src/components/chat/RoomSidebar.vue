@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { RoomDTO, UserDTO } from '@/types/chat'
-import { Copy, Hash, Loader2, LogOut, MessageCircle, Plus, RefreshCw, User, Users } from 'lucide-vue-next'
+import type { PublicUserDTO, RoomDTO, UserDTO } from '@/types/chat'
+import { Copy, Hash, Loader2, LogOut, MessageCircle, Pencil, Plus, RefreshCw, User, Users } from 'lucide-vue-next'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import {
@@ -23,6 +23,7 @@ const props = defineProps<{
   isLoading: boolean
   hasMore: boolean
   isLoadingMore: boolean
+  usersById?: Record<string, PublicUserDTO>
 }>()
 
 const emit = defineEmits<{
@@ -32,6 +33,7 @@ const emit = defineEmits<{
   'invite-accepted': [roomId: string]
   'refresh': []
   'load-more': []
+  'edit-profile': []
   'logout': []
 }>()
 
@@ -47,8 +49,9 @@ async function copyMyId(): Promise<void> {
   }
 }
 
-function userInitials(username: string): string {
-  return username.slice(0, 2).toUpperCase()
+function userInitials(user: UserDTO): string {
+  const source = user.name?.trim() || user.username
+  return source.slice(0, 2).toUpperCase()
 }
 </script>
 
@@ -119,7 +122,7 @@ function userInitials(username: string): string {
           <Users v-if="room.type === 'group'" class="size-4 shrink-0 opacity-75" />
           <User v-else-if="room.type === 'direct'" class="size-4 shrink-0 opacity-75" />
           <Hash v-else class="size-4 shrink-0 opacity-75" />
-          <span class="truncate">{{ roomLabel(room, user.id) }}</span>
+          <span class="truncate">{{ roomLabel(room, user.id, usersById) }}</span>
         </button>
 
         <Button
@@ -140,14 +143,23 @@ function userInitials(username: string): string {
     <div class="flex items-center justify-between gap-2 border-t bg-background px-3 py-2.5">
       <div class="flex min-w-0 items-center gap-2">
         <Avatar class="size-7 border">
-          <AvatarFallback>{{ userInitials(user.username) }}</AvatarFallback>
+          <AvatarFallback>{{ userInitials(user) }}</AvatarFallback>
         </Avatar>
         <div class="min-w-0">
-          <p class="truncate text-xs font-medium">{{ user.username }}</p>
+          <p class="truncate text-xs font-medium">{{ user.name?.trim() || user.username }}</p>
           <p class="truncate text-[10px] text-muted-foreground">{{ user.email }}</p>
         </div>
       </div>
       <div class="flex items-center">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Edit profile"
+          title="Edit profile"
+          @click="emit('edit-profile')"
+        >
+          <Pencil class="size-3.5" />
+        </Button>
         <Button
           variant="ghost"
           size="icon-sm"

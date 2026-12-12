@@ -10,6 +10,7 @@ type AuthMode = 'login' | 'register'
 
 const mode = ref<AuthMode>('login')
 const username = ref('')
+const name = ref('')
 const email = ref('')
 const password = ref('')
 
@@ -53,6 +54,7 @@ async function handleSubmit(): Promise<void> {
   else {
     await registerMutation.mutateAsync({
       username: username.value.trim(),
+      name: name.value.trim() || undefined,
       email: email.value.trim(),
       password: password.value,
     })
@@ -131,6 +133,19 @@ async function handleSubmit(): Promise<void> {
             minlength="3"
             maxlength="50"
             required
+          />
+        </label>
+
+        <label v-if="mode === 'register'" class="block space-y-1">
+          <span class="text-xs font-medium">
+            Display name <span class="font-normal text-muted-foreground">(optional)</span>
+          </span>
+          <Input
+            v-model="name"
+            type="text"
+            autocomplete="name"
+            placeholder="John Doe"
+            maxlength="100"
           />
         </label>
 

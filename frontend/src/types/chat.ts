@@ -27,8 +27,22 @@ export interface UpdateMessageRequest {
 export interface UserDTO {
   id: string
   username: string
+  name?: string
   email: string
   created_at: string
+}
+
+export interface PublicUserDTO {
+  id: string
+  name?: string
+  email: string
+  created_at: string
+}
+
+export interface UpdateMeRequest {
+  name?: string
+  username?: string
+  email?: string
 }
 
 export interface AuthResponse {

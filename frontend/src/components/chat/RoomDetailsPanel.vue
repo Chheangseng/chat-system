@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import type { InviteDTO, InviteStatus, RoomMemberDTO, UserDTO } from '@/types/chat'
+import type { InviteDTO, InviteStatus, PublicUserDTO, RoomMemberDTO, UserDTO } from '@/types/chat'
 import {
   Copy,
   Crown,
   Loader2,
   LogOut,
   RefreshCw,
+  Search,
   Send,
   UserMinus,
   X,
@@ -21,7 +22,8 @@ import { useConfirm } from '@/composables/useConfirm'
 import { useRoomInvites } from '@/composables/useInvites'
 import { useRoomDetail, useRooms } from '@/composables/useRooms'
 import { useToast } from '@/composables/useToast'
-import { errorMessage, isUuid, roomLabel, shortId, userLabel } from '@/lib/users'
+import { useUserSearch } from '@/composables/useUsers'
+import { errorMessage, isUuid, publicUserDisplayName, roomLabel, userLabel } from '@/lib/users'
 
 const props = defineProps<{
   roomId: string
@@ -64,18 +66,34 @@ const {
   revokeMutation,
 } = invitesQuery
 
-const inviteeId = ref('')
+const inviteeQuery = ref('')
 watch(() => props.roomId, () => {
-  inviteeId.value = ''
+  inviteeQuery.value = ''
+})
+
+const {
+  users: searchedUsers,
+  usersById,
+  isPending: isSearchingUsers,
+} = useUserSearch(inviteeQuery, isOwner)
+
+const inviteCandidates = computed<PublicUserDTO[]>(() => {
+  if (!inviteeQuery.value.trim() || isUuid(inviteeQuery.value.trim())) {
+    return []
+  }
+  const memberSet = new Set(members.value.map(m => m.user_id.toLowerCase()))
+  return searchedUsers.value.filter(
+    u => u.id.toLowerCase() !== props.currentUser.id.toLowerCase() && !memberSet.has(u.id.toLowerCase()),
+  )
 })
 
 const inviteValidation = computed(() => {
-  const value = inviteeId.value.trim()
+  const value = inviteeQuery.value.trim()
   if (!value) {
     return null
   }
   if (!isUuid(value)) {
-    return 'That doesn\'t look like a user ID.'
+    return null
   }
   if (value.toLowerCase() === props.currentUser.id.toLowerCase()) {
     return 'You can\'t invite yourself.'
@@ -96,25 +114,32 @@ async function copyId(id: string): Promise<void> {
   }
 }
 
-async function sendInvite(): Promise<void> {
-  const value = inviteeId.value.trim()
-  if (!value || inviteValidation.value) {
-    return
-  }
+async function inviteUserById(id: string, displayName?: string): Promise<void> {
   try {
-    await createMutation.mutateAsync({ inviteeId: value })
-    inviteeId.value = ''
-    toast({ title: 'Invite sent', description: `User ${shortId(value)} was invited.` })
+    await createMutation.mutateAsync({ inviteeId: id })
+    inviteeQuery.value = ''
+    toast({
+      title: 'Invite sent',
+      description: `${displayName ?? userLabel(id, props.currentUser, usersById.value)} was invited.`,
+    })
   }
   catch (err) {
     toast({ title: 'Could not send invite', description: errorMessage(err, 'Please try again.'), variant: 'destructive' })
   }
 }
 
+async function sendInvite(): Promise<void> {
+  const value = inviteeQuery.value.trim()
+  if (!value || !isUuid(value) || inviteValidation.value) {
+    return
+  }
+  await inviteUserById(value)
+}
+
 async function revoke(invite: InviteDTO): Promise<void> {
   const ok = await confirm({
     title: 'Revoke invite?',
-    description: `User ${shortId(invite.invitee_id)} will no longer be able to join with this invite.`,
+    description: `${userLabel(invite.invitee_id, props.currentUser, usersById.value)} will no longer be able to join with this invite.`,
     confirmLabel: 'Revoke',
     destructive: true,
   })
@@ -133,7 +158,7 @@ async function revoke(invite: InviteDTO): Promise<void> {
 async function removeMember(member: RoomMemberDTO): Promise<void> {
   const ok = await confirm({
     title: 'Remove member?',
-    description: `User ${shortId(member.user_id)} will be removed from this room.`,
+    description: `${userLabel(member.user_id, props.currentUser, usersById.value)} will be removed from this room.`,
     confirmLabel: 'Remove',
     destructive: true,
   })
@@ -215,7 +240,7 @@ function formatDate(iso: string): string {
         <!-- Summary -->
         <section class="space-y-1">
           <p class="truncate text-sm font-semibold">
-            {{ roomLabel(room, currentUser.id) }}
+            {{ roomLabel(room, currentUser.id, usersById) }}
           </p>
           <div class="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
             <Badge variant="outline" class="text-[10px] capitalize">
@@ -250,7 +275,7 @@ function formatDate(iso: string): string {
               </Avatar>
               <div class="min-w-0 flex-1">
                 <p class="flex items-center gap-1 truncate text-xs font-medium">
-                  {{ userLabel(member.user_id, currentUser) }}
+                  {{ userLabel(member.user_id, currentUser, usersById) }}
                   <Crown v-if="member.role === 'owner'" class="size-3 text-amber-500" aria-label="Owner" />
                 </p>
                 <p class="text-[10px] text-muted-foreground">
@@ -286,13 +311,21 @@ function formatDate(iso: string): string {
           <h3 class="text-xs font-semibold text-muted-foreground">
             Invite someone
           </h3>
-          <form class="space-y-1" @submit.prevent="sendInvite">
+          <form class="space-y-1.5" @submit.prevent="sendInvite">
             <div class="flex gap-1.5">
-              <Input v-model="inviteeId" class="h-8 font-mono text-xs" placeholder="User ID" />
+              <div class="relative flex-1">
+                <Search class="pointer-events-none absolute top-1/2 left-2 size-3 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  v-model="inviteeQuery"
+                  class="h-8 pl-7 text-xs"
+                  placeholder="Search user or paste ID…"
+                />
+              </div>
               <Button
+                v-if="isUuid(inviteeQuery.trim())"
                 type="submit"
                 size="sm"
-                :disabled="!inviteeId.trim() || Boolean(inviteValidation) || createMutation.isPending.value"
+                :disabled="Boolean(inviteValidation) || createMutation.isPending.value"
                 aria-label="Send invite"
               >
                 <Loader2 v-if="createMutation.isPending.value" class="size-3.5 animate-spin" />
@@ -302,6 +335,33 @@ function formatDate(iso: string): string {
             <p v-if="inviteValidation" class="text-[11px] text-destructive">
               {{ inviteValidation }}
             </p>
+            <div
+              v-else-if="inviteeQuery.trim() && !isUuid(inviteeQuery.trim())"
+              class="max-h-36 overflow-y-auto rounded-md border bg-background p-1"
+            >
+              <div v-if="isSearchingUsers" class="flex items-center justify-center py-2 text-[11px] text-muted-foreground">
+                <Loader2 class="mr-1.5 size-3 animate-spin" /> Searching…
+              </div>
+              <p v-else-if="inviteCandidates.length === 0" class="p-2 text-center text-[11px] text-muted-foreground">
+                No matching users found.
+              </p>
+              <ul v-else class="space-y-0.5">
+                <li v-for="u in inviteCandidates" :key="u.id">
+                  <button
+                    type="button"
+                    class="flex w-full cursor-pointer items-center justify-between gap-2 rounded px-2 py-1 text-left text-xs hover:bg-accent"
+                    :disabled="createMutation.isPending.value"
+                    @click="inviteUserById(u.id, publicUserDisplayName(u))"
+                  >
+                    <div class="min-w-0 flex-1">
+                      <p class="truncate font-medium">{{ publicUserDisplayName(u) }}</p>
+                      <p class="truncate text-[10px] text-muted-foreground">{{ u.email }}</p>
+                    </div>
+                    <Send class="size-3 shrink-0 text-muted-foreground" />
+                  </button>
+                </li>
+              </ul>
+            </div>
           </form>
 
           <h3 class="pt-1 text-xs font-semibold text-muted-foreground">
@@ -321,7 +381,7 @@ function formatDate(iso: string): string {
             >
               <div class="min-w-0 flex-1">
                 <p class="truncate text-xs">
-                  User {{ shortId(invite.invitee_id) }}
+                  {{ userLabel(invite.invitee_id, currentUser, usersById) }}
                 </p>
                 <p class="text-[10px] text-muted-foreground">
                   {{ formatDate(invite.created_at) }}

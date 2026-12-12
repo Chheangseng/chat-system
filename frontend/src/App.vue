@@ -5,6 +5,7 @@ import { Info, Loader2, MessageSquare, Wifi, WifiOff } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { setUnauthorizedHandler } from '@/api/client'
 import AuthView from '@/components/auth/AuthView.vue'
+import ProfileDialog from '@/components/auth/ProfileDialog.vue'
 import MessageList from '@/components/chat/MessageList.vue'
 import NewDirectDialog from '@/components/chat/NewDirectDialog.vue'
 import NewGroupDialog from '@/components/chat/NewGroupDialog.vue'
@@ -17,12 +18,14 @@ import { Toaster } from '@/components/ui/toast'
 import { useAuth } from '@/composables/useAuth'
 import { useChatSocket } from '@/composables/useChatSocket'
 import { inviteKeys } from '@/composables/useInvites'
-import { roomKeys, useRooms } from '@/composables/useRooms'
+import { useRooms, roomKeys } from '@/composables/useRooms'
 import { useToast } from '@/composables/useToast'
+import { useUserDirectory } from '@/composables/useUsers'
 import { ApiError } from '@/types/api'
-import { errorMessage, roomLabel, shortId } from '@/lib/users'
+import { errorMessage, roomLabel, userLabel } from '@/lib/users'
 
 const { token, user, isAuthenticated, isRestoringSession, logout } = useAuth()
+const { usersById } = useUserDirectory(isAuthenticated)
 const { toast } = useToast()
 const queryClient = useQueryClient()
 const {
@@ -43,6 +46,7 @@ const messageListRef = ref<InstanceType<typeof MessageList> | null>(null)
 const showDetails = ref(false)
 const showNewGroup = ref(false)
 const showNewDirect = ref(false)
+const showProfile = ref(false)
 
 const selectedRoom = computed(
   () => rooms.value.find(r => r.id === selectedRoomId.value) ?? null,
@@ -65,7 +69,7 @@ function handleRoomGone(roomId: string, message?: string): void {
   if (message) {
     toast({
       title: message,
-      description: label ? roomLabel(label, user.value?.id) : undefined,
+      description: label ? roomLabel(label, user.value?.id, usersById.value) : undefined,
       variant: 'destructive',
     })
   }
@@ -94,7 +98,7 @@ function handleRealtimeEvent(event: RealtimeEvent): void {
     void queryClient.invalidateQueries({ queryKey: inviteKeys.pending })
     toast({
       title: 'New invite',
-      description: `User ${shortId(event.payload.inviter_id)} invited you to a room.`,
+      description: `${userLabel(event.payload.inviter_id, user.value, usersById.value)} invited you to a room.`,
     })
   }
   else if (event.type === 'invite.accepted') {
@@ -235,7 +239,7 @@ onBeforeUnmount(() => {
       <div class="flex items-center gap-2.5">
         <h1 class="text-sm font-semibold tracking-tight">Chat System</h1>
         <Badge v-if="selectedRoom" variant="outline" class="text-[11px]">
-          {{ roomLabel(selectedRoom, user.id) }}
+          {{ roomLabel(selectedRoom, user.id, usersById) }}
         </Badge>
       </div>
 
@@ -279,12 +283,14 @@ onBeforeUnmount(() => {
         :is-loading="isLoadingRooms"
         :has-more="hasMoreRooms"
         :is-loading-more="isLoadingMoreRooms"
+        :users-by-id="usersById"
         @select="(id) => (selectedRoomId = id)"
         @new-group="showNewGroup = true"
         @new-direct="showNewDirect = true"
         @invite-accepted="handleInviteAccepted"
         @refresh="refetchRooms()"
         @load-more="fetchMoreRooms()"
+        @edit-profile="showProfile = true"
         @logout="handleLogout"
       />
 
@@ -326,6 +332,10 @@ onBeforeUnmount(() => {
       :is-pending="createDirectMutation.isPending.value"
       :current-user-id="user.id"
       @submit="handleCreateDirect"
+    />
+    <ProfileDialog
+      v-model:open="showProfile"
+      :user="user"
     />
   </div>
 

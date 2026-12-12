@@ -1,8 +1,8 @@
 import type { LoginPayload, RegisterPayload } from '@/api/auth'
-import type { AuthResponse, UserDTO } from '@/types/chat'
+import type { AuthResponse, UpdateMeRequest, UserDTO } from '@/types/chat'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, ref } from 'vue'
-import { fetchMe, login, register } from '@/api/auth'
+import { fetchMe, login, register, updateMe } from '@/api/auth'
 import { getAuthToken, persistAuthToken } from '@/api/client'
 
 export const authKeys = {
@@ -38,6 +38,13 @@ export function useAuth() {
     onSuccess: handleAuthSuccess,
   })
 
+  const updateMeMutation = useMutation<UserDTO, Error, UpdateMeRequest>({
+    mutationFn: updateMe,
+    onSuccess: (updatedUser) => {
+      queryClient.setQueryData(authKeys.me, updatedUser)
+    },
+  })
+
   function logout(): void {
     persistAuthToken(null)
     tokenRef.value = null
@@ -58,6 +65,7 @@ export function useAuth() {
     meError: meQuery.error,
     loginMutation,
     registerMutation,
+    updateMeMutation,
     logout,
   }
 }
