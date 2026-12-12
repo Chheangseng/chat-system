@@ -1,8 +1,10 @@
 import type { CursorData } from '@/types/api'
-import type { RoomDTO } from '@/types/chat'
+import type { RoomDTO, RoomFilterType } from '@/types/chat'
 import { apiRequest } from './client'
 
 export interface FetchRoomsParams {
+  q?: string
+  type?: RoomFilterType
   before?: string
   limit?: number
   signal?: AbortSignal
@@ -12,6 +14,8 @@ export function fetchRooms(params: FetchRoomsParams = {}): Promise<CursorData<Ro
   return apiRequest<CursorData<RoomDTO>>('/rooms', {
     method: 'GET',
     query: {
+      q: params.q,
+      type: params.type,
       before: params.before,
       limit: params.limit,
     },

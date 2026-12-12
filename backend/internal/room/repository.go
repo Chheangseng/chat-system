@@ -3,6 +3,7 @@ package room
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -27,7 +28,7 @@ type Repository interface {
 	FindByID(ctx context.Context, roomID uuid.UUID) (*Room, error)
 	FindByIDWithMembers(ctx context.Context, roomID uuid.UUID) (*Room, error)
 	FindDirectByKey(ctx context.Context, directKey string) (*Room, error)
-	ListByUserID(ctx context.Context, userID uuid.UUID, beforeID *uuid.UUID, limit int) ([]Room, error)
+	ListByUserID(ctx context.Context, userID uuid.UUID, search, roomType string, beforeID *uuid.UUID, limit int) ([]Room, error)
 	FindMember(ctx context.Context, roomID, userID uuid.UUID) (*RoomMember, error)
 	IsMember(ctx context.Context, roomID, userID uuid.UUID) (bool, error)
 	CountMembers(ctx context.Context, roomID uuid.UUID) (int64, error)
@@ -95,11 +96,27 @@ func (r *GormRepository) FindDirectByKey(ctx context.Context, directKey string) 
 	return &rm, nil
 }
 
-func (r *GormRepository) ListByUserID(ctx context.Context, userID uuid.UUID, beforeID *uuid.UUID, limit int) ([]Room, error) {
+func (r *GormRepository) ListByUserID(ctx context.Context, userID uuid.UUID, search, roomType string, beforeID *uuid.UUID, limit int) ([]Room, error) {
 	var rooms []Room
 	query := r.db.WithContext(ctx).
 		Joins("JOIN room_members ON room_members.room_id = rooms.id").
 		Where("room_members.user_id = ?", userID)
+	if roomType == string(RoomTypeDirect) || roomType == string(RoomTypeGroup) {
+		query = query.Where("rooms.type = ?", roomType)
+	}
+	if search != "" {
+		escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(search)
+		pattern := "%" + escaped + "%"
+		query = query.Where(
+			`(rooms.name ILIKE ? ESCAPE '\' OR (rooms.type = ? AND EXISTS (
+				SELECT 1 FROM room_members om
+				JOIN users u ON u.id = om.user_id AND u.deleted_at IS NULL
+				WHERE om.room_id = rooms.id AND om.user_id <> ?
+				  AND (u.name ILIKE ? ESCAPE '\' OR u.username ILIKE ? ESCAPE '\' OR u.email ILIKE ? ESCAPE '\')
+			)))`,
+			pattern, RoomTypeDirect, userID, pattern, pattern, pattern,
+		)
+	}
 	if beforeID != nil && *beforeID != uuid.Nil {
 		query = query.Where("rooms.id < ?", *beforeID)
 	}

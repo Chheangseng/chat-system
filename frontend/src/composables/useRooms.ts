@@ -1,9 +1,9 @@
 import type { InfiniteData } from '@tanstack/vue-query'
 import type { MaybeRefOrGetter } from 'vue'
 import type { CursorData } from '@/types/api'
-import type { RoomDTO } from '@/types/chat'
+import type { RoomDTO, RoomFilterType } from '@/types/chat'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
-import { computed, toValue } from 'vue'
+import { computed, onScopeDispose, ref, toValue, watch } from 'vue'
 import {
   createDirectRoom,
   createGroupRoom,
@@ -17,20 +17,53 @@ const ROOMS_PAGE_SIZE = 50
 
 export const roomKeys = {
   all: ['rooms'] as const,
-  list: ['rooms', 'list'] as const,
+  listPrefix: ['rooms', 'list'] as const,
+  list: (q = '', type: RoomFilterType = 'all') => ['rooms', 'list', q, type] as const,
   detail: (roomId: string) => ['rooms', 'detail', roomId] as const,
   invites: (roomId: string) => ['rooms', 'invites', roomId] as const,
 }
 
 type RoomPages = InfiniteData<CursorData<RoomDTO>, string | undefined>
 
-export function useRooms(enabled: MaybeRefOrGetter<boolean> = true) {
+export function useRooms(
+  enabled: MaybeRefOrGetter<boolean> = true,
+  searchQuery: MaybeRefOrGetter<string> = '',
+  roomType: MaybeRefOrGetter<RoomFilterType> = 'all',
+) {
   const queryClient = useQueryClient()
+  const debouncedQuery = ref(toValue(searchQuery).trim())
+  let timer: ReturnType<typeof setTimeout> | null = null
+
+  watch(
+    () => toValue(searchQuery),
+    (val) => {
+      if (timer) {
+        clearTimeout(timer)
+      }
+      timer = setTimeout(() => {
+        debouncedQuery.value = val.trim()
+      }, 200)
+    },
+  )
+
+  onScopeDispose(() => {
+    if (timer) {
+      clearTimeout(timer)
+    }
+  })
+
+  const activeType = computed<RoomFilterType>(() => toValue(roomType) || 'all')
 
   const query = useInfiniteQuery({
-    queryKey: roomKeys.list,
+    queryKey: computed(() => roomKeys.list(debouncedQuery.value, activeType.value)),
     queryFn: ({ pageParam, signal }) =>
-      fetchRooms({ before: pageParam, limit: ROOMS_PAGE_SIZE, signal }),
+      fetchRooms({
+        q: debouncedQuery.value || undefined,
+        type: activeType.value,
+        before: pageParam,
+        limit: ROOMS_PAGE_SIZE,
+        signal,
+      }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: lastPage => (lastPage.hasMore ? lastPage.nextCursor : undefined),
     enabled: computed(() => toValue(enabled)),
@@ -57,7 +90,7 @@ export function useRooms(enabled: MaybeRefOrGetter<boolean> = true) {
 
   /** Optimistically drop a room from the cached list (after leaving or being removed). */
   function removeRoomFromCache(roomId: string): void {
-    queryClient.setQueryData<RoomPages>(roomKeys.list, (data) => {
+    queryClient.setQueriesData<RoomPages>({ queryKey: roomKeys.listPrefix }, (data) => {
       if (!data) {
         return data
       }

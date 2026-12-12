@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { RealtimeEvent } from '@/types/chat'
+import type { RealtimeEvent, RoomFilterType } from '@/types/chat'
 import { useQueryClient } from '@tanstack/vue-query'
 import { Info, Loader2, MessageSquare, Wifi, WifiOff } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
@@ -28,6 +28,8 @@ const { token, user, isAuthenticated, isRestoringSession, logout } = useAuth()
 const { usersById } = useUserDirectory(isAuthenticated)
 const { toast } = useToast()
 const queryClient = useQueryClient()
+const roomSearchQuery = ref('')
+const roomTypeFilter = ref<RoomFilterType>('all')
 const {
   rooms,
   isPending: isLoadingRooms,
@@ -38,7 +40,7 @@ const {
   removeRoomFromCache,
   createGroupMutation,
   createDirectMutation,
-} = useRooms(isAuthenticated)
+} = useRooms(isAuthenticated, roomSearchQuery, roomTypeFilter)
 
 const selectedRoomId = ref('')
 const lastError = ref<string | null>(null)
@@ -130,6 +132,8 @@ watch(
     else {
       disconnect()
       selectedRoomId.value = ''
+      roomSearchQuery.value = ''
+      roomTypeFilter.value = 'all'
     }
   },
   { immediate: true },
@@ -277,6 +281,8 @@ onBeforeUnmount(() => {
 
     <div class="flex min-h-0 flex-1">
       <RoomSidebar
+        v-model:search-query="roomSearchQuery"
+        v-model:room-type="roomTypeFilter"
         :user="user"
         :rooms="rooms"
         :selected-room-id="selectedRoomId"

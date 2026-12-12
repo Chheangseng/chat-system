@@ -189,13 +189,18 @@ func (s *Service) CreateGroupRoom(ctx context.Context, creatorID uuid.UUID, req 
 	return &resp, nil
 }
 
-func (s *Service) ListMyRooms(ctx context.Context, userID uuid.UUID, beforeID *uuid.UUID, limit int) (*ListRoomsResponse, error) {
+func (s *Service) ListMyRooms(ctx context.Context, userID uuid.UUID, search, roomType string, beforeID *uuid.UUID, limit int) (*ListRoomsResponse, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
+	normalizedType := strings.TrimSpace(strings.ToLower(roomType))
+	if normalizedType == "all" {
+		normalizedType = ""
+	}
+
 	clamped := ClampLimit(limit)
-	rooms, err := s.repo.ListByUserID(ctx, userID, beforeID, clamped+1)
+	rooms, err := s.repo.ListByUserID(ctx, userID, strings.TrimSpace(search), normalizedType, beforeID, clamped+1)
 	if err != nil {
 		return nil, apperr.Internal("failed to list rooms", fmt.Errorf("list rooms for user %s: %w", userID, err))
 	}

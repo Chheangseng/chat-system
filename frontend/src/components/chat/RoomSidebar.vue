@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { PublicUserDTO, RoomDTO, UserDTO } from '@/types/chat'
-import { Copy, Hash, Loader2, LogOut, MessageCircle, Pencil, Plus, RefreshCw, User, Users } from 'lucide-vue-next'
+import type { PublicUserDTO, RoomDTO, RoomFilterType, UserDTO } from '@/types/chat'
+import { Copy, Hash, Loader2, LogOut, MessageCircle, Pencil, Plus, RefreshCw, Search, User, Users, X } from 'lucide-vue-next'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import {
@@ -9,6 +9,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useToast } from '@/composables/useToast'
@@ -36,6 +37,15 @@ const emit = defineEmits<{
   'edit-profile': []
   'logout': []
 }>()
+
+const searchQuery = defineModel<string>('searchQuery', { default: '' })
+const roomType = defineModel<RoomFilterType>('roomType', { default: 'all' })
+
+const roomTypeOptions: { value: RoomFilterType, label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'direct', label: 'Direct' },
+  { value: 'group', label: 'Group' },
+]
 
 const { toast } = useToast()
 
@@ -91,6 +101,47 @@ function userInitials(user: UserDTO): string {
 
     <PendingInvites @joined="(roomId) => emit('invite-accepted', roomId)" />
 
+    <!-- Search & Filter Rooms -->
+    <div class="space-y-2 border-b px-2.5 py-2">
+      <div class="relative">
+        <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          v-model="searchQuery"
+          class="h-8 pr-7 pl-8 text-xs"
+          placeholder="Search rooms…"
+          aria-label="Search rooms"
+        />
+        <button
+          v-if="searchQuery"
+          type="button"
+          class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer text-muted-foreground hover:text-foreground"
+          aria-label="Clear room search"
+          @click="searchQuery = ''"
+        >
+          <X class="size-3.5" />
+        </button>
+      </div>
+      <div class="grid grid-cols-3 gap-1 rounded-md bg-muted p-0.5" role="group" aria-label="Filter rooms by type">
+        <button
+          v-for="option in roomTypeOptions"
+          :key="option.value"
+          type="button"
+          :aria-pressed="roomType === option.value"
+          :class="
+            cn(
+              'cursor-pointer rounded-sm px-2 py-1 text-[11px] font-medium transition-colors',
+              roomType === option.value
+                ? 'bg-background text-foreground shadow-xs'
+                : 'text-muted-foreground hover:text-foreground',
+            )
+          "
+          @click="roomType = option.value"
+        >
+          {{ option.label }}
+        </button>
+      </div>
+    </div>
+
     <!-- Room List -->
     <ScrollArea class="min-h-0 flex-1">
       <div v-if="isLoading" class="space-y-2 p-3">
@@ -101,7 +152,18 @@ function userInitials(user: UserDTO): string {
         v-else-if="rooms.length === 0"
         class="p-4 text-center text-xs text-muted-foreground"
       >
-        No rooms yet. Click <strong>+</strong> above to start a group or a direct message.
+        <template v-if="searchQuery.trim()">
+          No rooms match "{{ searchQuery.trim() }}".
+        </template>
+        <template v-else-if="roomType === 'direct'">
+          No direct messages yet.
+        </template>
+        <template v-else-if="roomType === 'group'">
+          No group rooms yet.
+        </template>
+        <template v-else>
+          No rooms yet. Click <strong>+</strong> above to start a group or a direct message.
+        </template>
       </div>
 
       <nav v-else class="space-y-0.5 p-2" aria-label="Rooms">

@@ -51,6 +51,7 @@ export interface AuthResponse {
 }
 
 export type RoomType = 'direct' | 'group'
+export type RoomFilterType = 'all' | RoomType
 export type MemberRole = 'owner' | 'member'
 
 export interface RoomMemberDTO {

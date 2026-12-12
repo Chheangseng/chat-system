@@ -90,6 +90,8 @@ func (h *Handler) CreateGroup(c *gin.Context) {
 //	@Security		BearerAuth
 //	@Param			before	query		string	false	"Cursor (UUID)"
 //	@Param			limit	query		int		false	"Page size (1-100)"
+//	@Param			q		query		string	false	"Filter by room name or direct-chat participant (case-insensitive substring)"
+//	@Param			type	query		string	false	"Filter by room type (all, direct, group)"	Enums(all, direct, group)	default(all)
 //	@Success		200		{object}	httpx.Response[httpx.CursorData[RoomResponse]]
 //	@Failure		400		{object}	httpx.ErrorResponse
 //	@Failure		401		{object}	httpx.ErrorResponse
@@ -101,7 +103,7 @@ func (h *Handler) ListMyRooms(c *gin.Context) {
 		return
 	}
 
-	var query httpx.CursorQuery
+	var query ListRoomsQuery
 	if err := c.ShouldBindQuery(&query); err != nil {
 		_ = c.Error(err)
 		return
@@ -118,7 +120,7 @@ func (h *Handler) ListMyRooms(c *gin.Context) {
 		limit = DefaultPageLimit
 	}
 
-	resp, err := h.service.ListMyRooms(c.Request.Context(), userID, beforeID, limit)
+	resp, err := h.service.ListMyRooms(c.Request.Context(), userID, query.Q, query.Type, beforeID, limit)
 	if err != nil {
 		_ = c.Error(err)
 		return

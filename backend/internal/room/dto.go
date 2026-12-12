@@ -3,8 +3,15 @@ package room
 import (
 	"time"
 
+	"github.com/Chheangseng/chat-system/backend/internal/platform/httpx"
 	"github.com/google/uuid"
 )
+
+type ListRoomsQuery struct {
+	httpx.CursorQuery
+	Q    string `form:"q" binding:"omitempty,max=100"`
+	Type string `form:"type" binding:"omitempty,oneof=all direct group"`
+}
 
 type CreateDirectRoomRequest struct {
 	TargetUserID uuid.UUID `json:"target_user_id" binding:"required"`
