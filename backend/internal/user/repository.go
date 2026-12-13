@@ -23,6 +23,7 @@ type Repository interface {
 	ExistsByUsernameOrEmail(ctx context.Context, username, email string) (bool, error)
 	ExistsByUsernameOrEmailExcludingID(ctx context.Context, excludeID uuid.UUID, username, email *string) (bool, error)
 	ExistsByID(ctx context.Context, id uuid.UUID) (bool, error)
+	FindDisplayNamesByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]string, error)
 	List(ctx context.Context, search string, beforeID *uuid.UUID, limit int) ([]User, error)
 }
 
@@ -100,6 +101,33 @@ func (r *GormRepository) ExistsByID(ctx context.Context, id uuid.UUID) (bool, er
 		Raw("SELECT EXISTS(SELECT 1 FROM users WHERE id = ? AND deleted_at IS NULL)", id).
 		Scan(&exists).Error
 	return exists, err
+}
+
+func (r *GormRepository) FindDisplayNamesByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]string, error) {
+	result := make(map[uuid.UUID]string, len(ids))
+	if len(ids) == 0 {
+		return result, nil
+	}
+
+	var users []User
+	if err := r.db.WithContext(ctx).
+		Model(&User{}).
+		Select("id", "name", "username").
+		Where("id IN ?", ids).
+		Find(&users).Error; err != nil {
+		return nil, err
+	}
+
+	for _, u := range users {
+		display := u.Username
+		if u.Name != nil {
+			if trimmed := strings.TrimSpace(*u.Name); trimmed != "" {
+				display = trimmed
+			}
+		}
+		result[u.ID] = display
+	}
+	return result, nil
 }
 
 func (r *GormRepository) List(ctx context.Context, search string, beforeID *uuid.UUID, limit int) ([]User, error) {

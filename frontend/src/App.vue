@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import type { RealtimeEvent, RoomFilterType } from '@/types/chat'
 import { useQueryClient } from '@tanstack/vue-query'
-import { Info, Loader2, MessageSquare, Wifi, WifiOff } from 'lucide-vue-next'
+import { Info, Loader2, MessageSquare, Search, Wifi, WifiOff } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { setUnauthorizedHandler } from '@/api/client'
 import AuthView from '@/components/auth/AuthView.vue'
 import ProfileDialog from '@/components/auth/ProfileDialog.vue'
 import MessageList from '@/components/chat/MessageList.vue'
+import MessageSearchBar from '@/components/chat/MessageSearchBar.vue'
 import NewDirectDialog from '@/components/chat/NewDirectDialog.vue'
 import NewGroupDialog from '@/components/chat/NewGroupDialog.vue'
 import RoomDetailsPanel from '@/components/chat/RoomDetailsPanel.vue'
@@ -46,6 +47,7 @@ const selectedRoomId = ref('')
 const lastError = ref<string | null>(null)
 const messageListRef = ref<InstanceType<typeof MessageList> | null>(null)
 const showDetails = ref(false)
+const showMessageSearch = ref(false)
 const showNewGroup = ref(false)
 const showNewDirect = ref(false)
 const showProfile = ref(false)
@@ -134,6 +136,7 @@ watch(
       selectedRoomId.value = ''
       roomSearchQuery.value = ''
       roomTypeFilter.value = 'all'
+      showMessageSearch.value = false
     }
   },
   { immediate: true },
@@ -258,6 +261,16 @@ onBeforeUnmount(() => {
         </Badge>
         <Button
           v-if="selectedRoomId"
+          :variant="showMessageSearch ? 'secondary' : 'ghost'"
+          size="icon-sm"
+          aria-label="Search messages"
+          :aria-pressed="showMessageSearch"
+          @click="showMessageSearch = !showMessageSearch"
+        >
+          <Search class="size-4" />
+        </Button>
+        <Button
+          v-if="selectedRoomId"
           :variant="showDetails ? 'secondary' : 'ghost'"
           size="icon-sm"
           aria-label="Room details"
@@ -300,10 +313,18 @@ onBeforeUnmount(() => {
         @logout="handleLogout"
       />
 
-      <main class="min-w-0 flex-1">
+      <main class="flex min-w-0 flex-1 flex-col">
+        <MessageSearchBar
+          v-if="showMessageSearch && selectedRoomId"
+          :room-id="selectedRoomId"
+          :current-user="user"
+          :users-by-id="usersById"
+          @close="showMessageSearch = false"
+        />
         <MessageList
           v-if="selectedRoomId"
           ref="messageListRef"
+          class="min-h-0 flex-1"
           :conversation-id="selectedRoomId"
           :current-user-id="user.id"
           @message-error="(err) => (lastError = err.message)"

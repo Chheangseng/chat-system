@@ -2,6 +2,7 @@ export interface MessageDTO {
   id: string
   room_id: string
   sender_id: string
+  sender_name?: string
   content: string
   created_at: string
   updated_at?: string

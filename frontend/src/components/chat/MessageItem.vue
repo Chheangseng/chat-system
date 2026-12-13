@@ -28,7 +28,7 @@ const displayName = computed(() => {
   if (props.isOwn) {
     return 'You'
   }
-  return props.sender?.name ?? props.message.senderName ?? `User ${props.message.sender_id.slice(0, 6)}`
+  return props.sender?.name ?? props.message.sender_name ?? props.message.senderName ?? `User ${props.message.sender_id.slice(0, 6)}`
 })
 
 const avatarUrl = computed(() => props.sender?.avatarUrl ?? props.message.senderAvatarUrl)

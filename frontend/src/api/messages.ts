@@ -4,6 +4,7 @@ import { apiRequest } from './client'
 
 export interface FetchMessagesParams {
   conversationId: string
+  q?: string
   before?: string
   limit?: number
   signal?: AbortSignal
@@ -15,6 +16,7 @@ export function fetchMessages(params: FetchMessagesParams): Promise<CursorData<M
     {
       method: 'GET',
       query: {
+        q: params.q,
         before: params.before,
         limit: params.limit,
       },

@@ -24,18 +24,61 @@ type RoomMembershipChecker interface {
 	ListMemberIDs(ctx context.Context, roomID uuid.UUID) ([]uuid.UUID, error)
 }
 
+type SenderNameLoader interface {
+	FindDisplayNamesByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]string, error)
+}
+
 type Service struct {
 	repo     Repository
 	rooms    RoomMembershipChecker
+	users    SenderNameLoader
 	notifier realtime.Notifier
 }
 
-func NewService(repo Repository, rooms RoomMembershipChecker, notifier realtime.Notifier) *Service {
+func NewService(repo Repository, rooms RoomMembershipChecker, users SenderNameLoader, notifier realtime.Notifier) *Service {
 	return &Service{
 		repo:     repo,
 		rooms:    rooms,
+		users:    users,
 		notifier: notifier,
 	}
+}
+
+func (s *Service) populateSenderNames(ctx context.Context, responses []MessageResponse) error {
+	if s.users == nil || len(responses) == 0 {
+		return nil
+	}
+
+	seen := make(map[uuid.UUID]struct{}, len(responses))
+	ids := make([]uuid.UUID, 0, len(responses))
+	for i := range responses {
+		id := responses[i].SenderID
+		if id == uuid.Nil {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+
+	names, err := s.users.FindDisplayNamesByIDs(ctx, ids)
+	if err != nil {
+		return apperr.Internal("failed to load sender names", fmt.Errorf("load sender names: %w", err))
+	}
+
+	for i := range responses {
+		if name, ok := names[responses[i].SenderID]; ok && name != "" {
+			responses[i].SenderName = name
+		} else {
+			responses[i].SenderName = "Unknown"
+		}
+	}
+	return nil
 }
 
 func ClampLimit(limit int) int {
@@ -78,7 +121,11 @@ func (s *Service) SendMessage(ctx context.Context, roomID, senderID uuid.UUID, c
 		return nil, apperr.Internal("failed to send message", fmt.Errorf("create message room %s sender %s: %w", roomID, senderID, err))
 	}
 
-	resp := toMessageResponse(msg)
+	resps := []MessageResponse{toMessageResponse(msg)}
+	if err := s.populateSenderNames(ctx, resps); err != nil {
+		return nil, err
+	}
+	resp := resps[0]
 	if s.notifier != nil {
 		if memberIDs, err := s.rooms.ListMemberIDs(ctx, roomID); err == nil {
 			s.notifier.SendToUsers(memberIDs, realtime.NewEvent(realtime.EventMessageCreated, resp))
@@ -94,7 +141,7 @@ func (s *Service) SendFromWS(ctx context.Context, roomID, senderID uuid.UUID, co
 	return err
 }
 
-func (s *Service) ListMessages(ctx context.Context, roomID, userID uuid.UUID, beforeID *uuid.UUID, limit int) (*ListMessagesResponse, error) {
+func (s *Service) ListMessages(ctx context.Context, roomID, userID uuid.UUID, search string, beforeID *uuid.UUID, limit int) (*ListMessagesResponse, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -108,7 +155,7 @@ func (s *Service) ListMessages(ctx context.Context, roomID, userID uuid.UUID, be
 	}
 
 	clamped := ClampLimit(limit)
-	msgs, err := s.repo.ListByRoomCursor(ctx, roomID, beforeID, clamped+1)
+	msgs, err := s.repo.ListByRoomCursor(ctx, roomID, strings.TrimSpace(search), beforeID, clamped+1)
 	if err != nil {
 		return nil, apperr.Internal("failed to list messages", fmt.Errorf("list messages room %s: %w", roomID, err))
 	}
@@ -121,6 +168,9 @@ func (s *Service) ListMessages(ctx context.Context, roomID, userID uuid.UUID, be
 	out := make([]MessageResponse, 0, len(msgs))
 	for i := range msgs {
 		out = append(out, toMessageResponse(&msgs[i]))
+	}
+	if err := s.populateSenderNames(ctx, out); err != nil {
+		return nil, err
 	}
 
 	var nextCursor *uuid.UUID
@@ -176,7 +226,11 @@ func (s *Service) UpdateMessage(ctx context.Context, roomID, messageID, actorID 
 		return nil, apperr.Internal("failed to update message", fmt.Errorf("update message %s: %w", messageID, err))
 	}
 
-	resp := toMessageResponse(updated)
+	resps := []MessageResponse{toMessageResponse(updated)}
+	if err := s.populateSenderNames(ctx, resps); err != nil {
+		return nil, err
+	}
+	resp := resps[0]
 	if s.notifier != nil {
 		if memberIDs, err := s.rooms.ListMemberIDs(ctx, roomID); err == nil {
 			s.notifier.SendToUsers(memberIDs, realtime.NewEvent(realtime.EventMessageUpdated, resp))

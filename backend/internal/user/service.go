@@ -242,3 +242,10 @@ func (s *Service) Exists(ctx context.Context, id uuid.UUID) (bool, error) {
 	}
 	return s.repo.ExistsByID(ctx, id)
 }
+
+func (s *Service) FindDisplayNamesByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return s.repo.FindDisplayNamesByIDs(ctx, ids)
+}

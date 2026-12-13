@@ -136,6 +136,20 @@ func (f *fakeUserRepo) ExistsByID(_ context.Context, id uuid.UUID) (bool, error)
 	return ok, nil
 }
 
+func (f *fakeUserRepo) FindDisplayNamesByIDs(_ context.Context, ids []uuid.UUID) (map[uuid.UUID]string, error) {
+	out := make(map[uuid.UUID]string, len(ids))
+	for _, id := range ids {
+		if u, ok := f.users[id]; ok {
+			if u.Name != nil && strings.TrimSpace(*u.Name) != "" {
+				out[id] = strings.TrimSpace(*u.Name)
+			} else {
+				out[id] = u.Username
+			}
+		}
+	}
+	return out, nil
+}
+
 func (f *fakeUserRepo) List(_ context.Context, search string, beforeID *uuid.UUID, limit int) ([]User, error) {
 	items := make([]User, 0, len(f.users))
 	q := strings.ToLower(search)

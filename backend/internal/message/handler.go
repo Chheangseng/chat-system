@@ -66,6 +66,7 @@ func (h *Handler) SendMessage(c *gin.Context) {
 //	@Param			roomId	path		string	true	"Room ID (UUID)"
 //	@Param			before	query		string	false	"Cursor (UUID)"
 //	@Param			limit	query		int		false	"Page size (1-100)"
+//	@Param			q		query		string	false	"Filter by message content (case-insensitive substring)"
 //	@Success		200		{object}	httpx.Response[httpx.CursorData[MessageResponse]]
 //	@Failure		400		{object}	httpx.ErrorResponse
 //	@Failure		401		{object}	httpx.ErrorResponse
@@ -84,7 +85,7 @@ func (h *Handler) ListMessages(c *gin.Context) {
 		return
 	}
 
-	var query httpx.CursorQuery
+	var query ListMessagesQuery
 	if err := c.ShouldBindQuery(&query); err != nil {
 		_ = c.Error(err)
 		return
@@ -101,7 +102,7 @@ func (h *Handler) ListMessages(c *gin.Context) {
 		limit = DefaultPageLimit
 	}
 
-	resp, err := h.service.ListMessages(c.Request.Context(), roomID, userID, beforeID, limit)
+	resp, err := h.service.ListMessages(c.Request.Context(), roomID, userID, query.Q, beforeID, limit)
 	if err != nil {
 		_ = c.Error(err)
 		return

@@ -78,7 +78,7 @@ func main() {
 	userService := user.NewService(userRepo, jwtManager)
 	roomService := room.NewService(roomRepo, userService, inviteRepo, hub)
 	inviteService := invite.NewService(inviteRepo, roomRepo, userService, hub)
-	messageService := message.NewService(messageRepo, roomRepo, hub)
+	messageService := message.NewService(messageRepo, roomRepo, userService, hub)
 
 	// Handlers
 	r := router.New(router.Dependencies{

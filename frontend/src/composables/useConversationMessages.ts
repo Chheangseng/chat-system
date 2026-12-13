@@ -3,7 +3,7 @@ import type { MaybeRefOrGetter } from 'vue'
 import type { CursorData } from '@/types/api'
 import type { ChatMessage, MessageDTO } from '@/types/chat'
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/vue-query'
-import { computed, toValue } from 'vue'
+import { computed, onScopeDispose, ref, toValue, watch } from 'vue'
 import { deleteMessage, fetchMessages, sendMessage, updateMessage } from '@/api/messages'
 
 export type MessagesPage = CursorData<ChatMessage>
@@ -12,6 +12,7 @@ export type MessagesInfiniteData = InfiniteData<MessagesPage, string | undefined
 export const messageKeys = {
   all: ['messages'] as const,
   conversation: (conversationId: string) => ['messages', conversationId] as const,
+  search: (conversationId: string, q: string) => ['messages', 'search', conversationId, q] as const,
 }
 
 export interface UseConversationMessagesOptions {
@@ -454,4 +455,79 @@ export function useDeleteMessage(conversationId: MaybeRefOrGetter<string>) {
       )
     },
   })
+}
+
+export function useMessageSearch(
+  conversationId: MaybeRefOrGetter<string>,
+  searchQuery: MaybeRefOrGetter<string>,
+  enabled: MaybeRefOrGetter<boolean> = true,
+) {
+  const debouncedQuery = ref(toValue(searchQuery).trim())
+  let timer: ReturnType<typeof setTimeout> | null = null
+
+  watch(
+    () => toValue(searchQuery),
+    (val) => {
+      if (timer) {
+        clearTimeout(timer)
+      }
+      timer = setTimeout(() => {
+        debouncedQuery.value = val.trim()
+      }, 200)
+    },
+  )
+
+  onScopeDispose(() => {
+    if (timer) {
+      clearTimeout(timer)
+    }
+  })
+
+  const query = useInfiniteQuery<CursorData<MessageDTO>, Error>({
+    queryKey: computed(() => messageKeys.search(toValue(conversationId), debouncedQuery.value)),
+    initialPageParam: undefined as string | undefined,
+    enabled: computed(
+      () =>
+        Boolean(toValue(conversationId))
+        && Boolean(toValue(enabled))
+        && Boolean(debouncedQuery.value),
+    ),
+    queryFn: ({ pageParam, signal }) =>
+      fetchMessages({
+        conversationId: toValue(conversationId),
+        q: debouncedQuery.value,
+        before: typeof pageParam === 'string' ? pageParam : undefined,
+        limit: 25,
+        signal,
+      }),
+    getNextPageParam: lastPage => (lastPage.hasMore ? lastPage.nextCursor : undefined),
+    staleTime: 30_000,
+  })
+
+  const results = computed<MessageDTO[]>(() => {
+    const pages = query.data.value?.pages ?? []
+    const seen = new Set<string>()
+    const out: MessageDTO[] = []
+    for (const page of pages) {
+      for (const item of page.items) {
+        if (!seen.has(item.id)) {
+          seen.add(item.id)
+          out.push(item)
+        }
+      }
+    }
+    return out
+  })
+
+  return {
+    results,
+    debouncedQuery,
+    isPending: query.isPending,
+    isFetching: query.isFetching,
+    isError: query.isError,
+    error: query.error,
+    hasNextPage: query.hasNextPage,
+    isFetchingNextPage: query.isFetchingNextPage,
+    fetchNextPage: query.fetchNextPage,
+  }
 }

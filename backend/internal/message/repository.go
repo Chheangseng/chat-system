@@ -3,6 +3,7 @@ package message
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -18,7 +19,7 @@ var (
 type Repository interface {
 	Create(ctx context.Context, msg *Message) error
 	FindByID(ctx context.Context, roomID, messageID uuid.UUID) (*Message, error)
-	ListByRoomCursor(ctx context.Context, roomID uuid.UUID, beforeID *uuid.UUID, limit int) ([]Message, error)
+	ListByRoomCursor(ctx context.Context, roomID uuid.UUID, search string, beforeID *uuid.UUID, limit int) ([]Message, error)
 	UpdateContent(ctx context.Context, roomID, messageID uuid.UUID, content string) (*Message, error)
 	SoftDelete(ctx context.Context, roomID, messageID uuid.UUID) error
 }
@@ -49,8 +50,13 @@ func (r *GormRepository) FindByID(ctx context.Context, roomID, messageID uuid.UU
 }
 
 // ListByRoomCursor leverages PostgreSQL 18 UUID v7 monotonic ordering on the primary key.
-func (r *GormRepository) ListByRoomCursor(ctx context.Context, roomID uuid.UUID, beforeID *uuid.UUID, limit int) ([]Message, error) {
+func (r *GormRepository) ListByRoomCursor(ctx context.Context, roomID uuid.UUID, search string, beforeID *uuid.UUID, limit int) ([]Message, error) {
 	query := r.db.WithContext(ctx).Where("room_id = ?", roomID)
+	if search != "" {
+		escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(search)
+		pattern := "%" + escaped + "%"
+		query = query.Where(`content ILIKE ? ESCAPE '\'`, pattern)
+	}
 	if beforeID != nil && *beforeID != uuid.Nil {
 		query = query.Where("id < ?", *beforeID)
 	}
