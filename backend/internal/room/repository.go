@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Chheangseng/chat-system/backend/internal/platform/msgdto"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -34,6 +35,7 @@ type RoomWithUnread struct {
 	Room
 	MyLastReadSeq int64
 	UnreadCount   int64
+	LastMessage   *msgdto.MessageResponse
 }
 
 type Repository interface {
@@ -45,6 +47,7 @@ type Repository interface {
 	FindDirectByKey(ctx context.Context, directKey string) (*Room, error)
 	UpdateRoomTx(ctx context.Context, tx *gorm.DB, roomID uuid.UUID, updates map[string]any) error
 	ListByUserID(ctx context.Context, userID uuid.UUID, search, roomType string, beforeID *uuid.UUID, limit int) ([]RoomWithUnread, error)
+	FindLastMessagesByRoomIDs(ctx context.Context, roomIDs []uuid.UUID) (map[uuid.UUID]*msgdto.MessageResponse, error)
 	DiscoverPublic(ctx context.Context, search string, beforeID *uuid.UUID, limit int) ([]Room, map[uuid.UUID]int64, error)
 	ListActiveRoomIDsByUser(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error)
 	FindMember(ctx context.Context, roomID, userID uuid.UUID) (*RoomMember, error)
@@ -206,6 +209,11 @@ func (r *GormRepository) ListByUserID(ctx context.Context, userID uuid.UUID, sea
 		byRoom[m.RoomID] = append(byRoom[m.RoomID], m)
 	}
 
+	lastMessages, err := r.FindLastMessagesByRoomIDs(ctx, roomIDs)
+	if err != nil {
+		return nil, err
+	}
+
 	out := make([]RoomWithUnread, len(rows))
 	for i := range rows {
 		rm := rows[i].Room
@@ -218,9 +226,41 @@ func (r *GormRepository) ListByUserID(ctx context.Context, userID uuid.UUID, sea
 			Room:          rm,
 			MyLastReadSeq: rows[i].MyLastReadSeq,
 			UnreadCount:   unread,
+			LastMessage:   lastMessages[rm.ID],
 		}
 	}
 	return out, nil
+}
+
+// FindLastMessagesByRoomIDs fetches the latest non-deleted message per room in a single batched query.
+func (r *GormRepository) FindLastMessagesByRoomIDs(ctx context.Context, roomIDs []uuid.UUID) (map[uuid.UUID]*msgdto.MessageResponse, error) {
+	result := make(map[uuid.UUID]*msgdto.MessageResponse, len(roomIDs))
+	if len(roomIDs) == 0 {
+		return result, nil
+	}
+	var msgs []msgdto.MessageResponse
+	err := r.db.WithContext(ctx).
+		Raw(`SELECT DISTINCT ON (room_id)
+				id, room_id, sender_id, seq, client_msg_id, kind, content,
+				reply_to_id, mention_ids, edited_at, created_at, updated_at
+			FROM messages
+			WHERE room_id IN ? AND deleted_at IS NULL
+			ORDER BY room_id, seq DESC`, roomIDs).
+		Scan(&msgs).Error
+	if err != nil {
+		return nil, err
+	}
+	for i := range msgs {
+		m := msgs[i]
+		m.CreatedAt = m.CreatedAt.UTC()
+		m.UpdatedAt = m.UpdatedAt.UTC()
+		if m.EditedAt != nil {
+			t := m.EditedAt.UTC()
+			m.EditedAt = &t
+		}
+		result[m.RoomID] = &m
+	}
+	return result, nil
 }
 
 func (r *GormRepository) DiscoverPublic(ctx context.Context, search string, beforeID *uuid.UUID, limit int) ([]Room, map[uuid.UUID]int64, error) {

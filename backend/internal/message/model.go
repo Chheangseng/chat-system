@@ -1,12 +1,10 @@
 package message
 
 import (
-	"database/sql/driver"
-	"encoding/json"
-	"fmt"
 	"time"
 
 	"github.com/Chheangseng/chat-system/backend/internal/platform/model"
+	"github.com/Chheangseng/chat-system/backend/internal/platform/msgdto"
 	"github.com/google/uuid"
 )
 
@@ -16,35 +14,7 @@ const (
 )
 
 // UUIDList persists a slice of UUIDs as a JSONB array without extra driver dependencies.
-type UUIDList []uuid.UUID
-
-func (l UUIDList) Value() (driver.Value, error) {
-	if len(l) == 0 {
-		return []byte("[]"), nil
-	}
-	return json.Marshal(l)
-}
-
-func (l *UUIDList) Scan(src any) error {
-	if src == nil {
-		*l = nil
-		return nil
-	}
-	var raw []byte
-	switch v := src.(type) {
-	case []byte:
-		raw = v
-	case string:
-		raw = []byte(v)
-	default:
-		return fmt.Errorf("cannot scan %T into UUIDList", src)
-	}
-	if len(raw) == 0 {
-		*l = nil
-		return nil
-	}
-	return json.Unmarshal(raw, l)
-}
+type UUIDList = msgdto.UUIDList
 
 type Message struct {
 	model.BaseModel
