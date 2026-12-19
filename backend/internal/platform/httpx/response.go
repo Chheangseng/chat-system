@@ -10,8 +10,9 @@ import (
 )
 
 const (
-	RequestIDKey    = "request_id"
-	RequestIDHeader = "X-Request-ID"
+	RequestIDKey       = "request_id"
+	RequestIDHeader    = "X-Request-ID"
+	maxRequestIDLength = 128
 )
 
 type Meta struct {
@@ -43,12 +44,24 @@ type CursorQuery struct {
 	Limit  int    `form:"limit" binding:"omitempty,min=1,max=100"`
 }
 
-// RequestIDMiddleware propagates an incoming X-Request-ID or generates a UUID v7,
+// ParseBefore parses the optional cursor UUID safely without panicking.
+func (q CursorQuery) ParseBefore() (*uuid.UUID, error) {
+	if strings.TrimSpace(q.Before) == "" {
+		return nil, nil
+	}
+	id, err := uuid.Parse(strings.TrimSpace(q.Before))
+	if err != nil {
+		return nil, err
+	}
+	return &id, nil
+}
+
+// RequestIDMiddleware propagates a bounded incoming X-Request-ID or generates a UUID v7,
 // storing it in Gin context for Meta.RequestID and echoing it in the response header.
 func RequestIDMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		reqID := strings.TrimSpace(c.GetHeader(RequestIDHeader))
-		if reqID == "" {
+		if reqID == "" || len(reqID) > maxRequestIDLength {
 			if id, err := uuid.NewV7(); err == nil {
 				reqID = id.String()
 			} else {

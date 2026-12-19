@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/Chheangseng/chat-system/backend/internal/platform/httpx"
+	"github.com/Chheangseng/chat-system/backend/internal/platform/optional"
 	"github.com/google/uuid"
 )
 
@@ -19,10 +20,15 @@ type LoginRequest struct {
 	Password string `json:"password" binding:"required,min=1,max=72"`
 }
 
+type RefreshTokenRequest struct {
+	RefreshToken string `json:"refresh_token" binding:"required,min=10"`
+}
+
+// UpdateMeRequest uses three-state optional fields so omitted vs explicit null vs value are distinct.
 type UpdateMeRequest struct {
-	Name     *string `json:"name" binding:"omitempty,max=100"`
-	Username *string `json:"username" binding:"omitempty,min=3,max=50"`
-	Email    *string `json:"email" binding:"omitempty,email,max=255"`
+	Name     optional.Field[string] `json:"name"`
+	Username optional.Field[string] `json:"username"`
+	Email    optional.Field[string] `json:"email"`
 }
 
 type ListUsersQuery struct {
@@ -42,6 +48,7 @@ type PublicUserResponse struct {
 	ID        uuid.UUID `json:"id"`
 	Name      *string   `json:"name,omitempty"`
 	Email     string    `json:"email"`
+	Online    bool      `json:"online"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -52,8 +59,10 @@ type ListUsersResponse struct {
 }
 
 type AuthResponse struct {
-	AccessToken string       `json:"access_token"`
-	User        UserResponse `json:"user"`
+	AccessToken  string       `json:"access_token"`
+	RefreshToken string       `json:"refresh_token,omitempty"`
+	ExpiresIn    int          `json:"expires_in,omitempty"`
+	User         UserResponse `json:"user"`
 }
 
 func toUserResponse(u *User) UserResponse {

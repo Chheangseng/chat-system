@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { PublicUserDTO } from '@/types/chat'
-import { Check, Loader2, Search, X } from 'lucide-vue-next'
+import type { PublicUserDTO, RoomVisibility } from '@/types/chat'
+import { Check, Globe, Loader2, Lock, Search, X } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
@@ -19,12 +19,14 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  submit: [payload: { name: string, inviteeIds: string[] }]
+  submit: [payload: { name: string; description?: string; visibility: RoomVisibility; inviteeIds: string[] }]
 }>()
 
 const open = defineModel<boolean>('open', { default: false })
 
 const name = ref('')
+const description = ref('')
+const visibility = ref<RoomVisibility>('private')
 const searchQuery = ref('')
 const selectedUsers = ref<PublicUserDTO[]>([])
 
@@ -45,6 +47,8 @@ const selectedIds = computed(() => new Set(selectedUsers.value.map(u => u.id)))
 watch(open, (isOpen) => {
   if (isOpen) {
     name.value = ''
+    description.value = ''
+    visibility.value = 'private'
     searchQuery.value = ''
     selectedUsers.value = []
   }
@@ -80,6 +84,8 @@ function handleSubmit(): void {
   }
   emit('submit', {
     name: name.value.trim(),
+    description: description.value.trim() || undefined,
+    visibility: visibility.value,
     inviteeIds: selectedUsers.value.map(u => u.id),
   })
 }
@@ -89,12 +95,41 @@ function handleSubmit(): void {
   <Dialog
     v-model:open="open"
     title="New group"
-    description="Create a group room and optionally invite users."
+    description="Create a private or public discoverable group room."
   >
     <form class="space-y-3" @submit.prevent="handleSubmit">
       <div class="space-y-1.5">
         <label for="group-name" class="text-xs font-medium">Group name</label>
-        <Input id="group-name" v-model="name" maxlength="100" placeholder="e.g. Weekend plans" required />
+        <Input id="group-name" v-model="name" maxlength="100" placeholder="e.g. Engineering" required />
+      </div>
+
+      <div class="space-y-1.5">
+        <label for="group-desc" class="text-xs font-medium">
+          Description <span class="font-normal text-muted-foreground">(optional)</span>
+        </label>
+        <Input id="group-desc" v-model="description" maxlength="500" placeholder="What is this room about?" />
+      </div>
+
+      <div class="space-y-1.5">
+        <label class="text-xs font-medium">Visibility</label>
+        <div class="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            class="flex cursor-pointer items-center justify-center gap-1.5 rounded-md border px-2 py-1.5 text-xs font-medium transition-colors"
+            :class="visibility === 'private' ? 'border-primary bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-accent'"
+            @click="visibility = 'private'"
+          >
+            <Lock class="size-3.5" /> Private (invite only)
+          </button>
+          <button
+            type="button"
+            class="flex cursor-pointer items-center justify-center gap-1.5 rounded-md border px-2 py-1.5 text-xs font-medium transition-colors"
+            :class="visibility === 'public' ? 'border-primary bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-accent'"
+            @click="visibility = 'public'"
+          >
+            <Globe class="size-3.5" /> Public (discoverable)
+          </button>
+        </div>
       </div>
 
       <div class="space-y-1.5">
@@ -130,7 +165,7 @@ function handleSubmit(): void {
           />
         </div>
 
-        <ScrollArea class="h-40 rounded-md border">
+        <ScrollArea class="h-36 rounded-md border">
           <div v-if="isSearching" class="flex items-center justify-center py-6 text-xs text-muted-foreground">
             <Loader2 class="mr-2 size-3.5 animate-spin" />
             Loading users…
@@ -176,9 +211,6 @@ function handleSubmit(): void {
 
         <p v-if="validationError" class="text-xs text-destructive">
           {{ validationError }}
-        </p>
-        <p v-else-if="selectedUsers.length" class="text-xs text-muted-foreground">
-          {{ selectedUsers.length }} user{{ selectedUsers.length === 1 ? '' : 's' }} will be invited.
         </p>
       </div>
 

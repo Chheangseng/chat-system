@@ -107,6 +107,16 @@ func (f *fakeUserRepo) FindByIdentifier(_ context.Context, identifier string) (*
 	return nil, ErrUserNotFound
 }
 
+func (f *fakeUserRepo) FindExistingIDs(_ context.Context, ids []uuid.UUID) (map[uuid.UUID]struct{}, error) {
+	out := make(map[uuid.UUID]struct{}, len(ids))
+	for _, id := range ids {
+		if _, ok := f.users[id]; ok {
+			out[id] = struct{}{}
+		}
+	}
+	return out, nil
+}
+
 func (f *fakeUserRepo) ExistsByUsernameOrEmail(_ context.Context, username, email string) (bool, error) {
 	for _, u := range f.users {
 		if u.Username == username || u.Email == email {

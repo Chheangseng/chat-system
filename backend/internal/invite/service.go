@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Chheangseng/chat-system/backend/internal/outbox"
 	"github.com/Chheangseng/chat-system/backend/internal/platform/apperr"
 	"github.com/Chheangseng/chat-system/backend/internal/realtime"
 	"github.com/Chheangseng/chat-system/backend/internal/room"
@@ -32,11 +33,16 @@ type UserChecker interface {
 	Exists(ctx context.Context, id uuid.UUID) (bool, error)
 }
 
+type MemberCacheInvalidator interface {
+	InvalidateMemberCache(ctx context.Context, roomID, userID uuid.UUID)
+}
+
 type Service struct {
 	repo        Repository
 	roomRepo    room.Repository
 	userChecker UserChecker
 	notifier    realtime.Notifier
+	invalidator MemberCacheInvalidator
 }
 
 func NewService(repo Repository, roomRepo room.Repository, userChecker UserChecker, notifier realtime.Notifier) *Service {
@@ -46,6 +52,11 @@ func NewService(repo Repository, roomRepo room.Repository, userChecker UserCheck
 		userChecker: userChecker,
 		notifier:    notifier,
 	}
+}
+
+func (s *Service) WithCacheInvalidator(inv MemberCacheInvalidator) *Service {
+	s.invalidator = inv
+	return s
 }
 
 func (s *Service) SendInvite(ctx context.Context, roomID, inviterID, inviteeID uuid.UUID) (*InviteResponse, error) {
@@ -63,6 +74,12 @@ func (s *Service) SendInvite(ctx context.Context, roomID, inviterID, inviteeID u
 		}
 		return nil, apperr.Internal("failed to load room", fmt.Errorf("find room %s: %w", roomID, err))
 	}
+	if rm.Status == room.StatusArchived {
+		return nil, room.RoomArchived()
+	}
+	if rm.Status == room.StatusFrozen {
+		return nil, room.RoomFrozen()
+	}
 
 	inviter, err := s.roomRepo.FindMember(ctx, roomID, inviterID)
 	if err != nil {
@@ -71,8 +88,8 @@ func (s *Service) SendInvite(ctx context.Context, roomID, inviterID, inviteeID u
 		}
 		return nil, apperr.Internal("failed to verify room membership", fmt.Errorf("find member room %s user %s: %w", roomID, inviterID, err))
 	}
-	if inviter.Role != room.RoleOwner {
-		return nil, room.NotRoomOwner(nil)
+	if inviter.Role.Power() < room.RoleAdmin.Power() {
+		return nil, room.InsufficientRole("only room owners and admins can send invites")
 	}
 
 	// For 1-on-1 rooms, only the original pair defined by DirectKey is allowed.
@@ -90,12 +107,15 @@ func (s *Service) SendInvite(ctx context.Context, roomID, inviterID, inviteeID u
 		return nil, InviteeNotFound(fmt.Errorf("user %s: %w", inviteeID, ErrInviteeNotFound))
 	}
 
-	isMember, err := s.roomRepo.IsMember(ctx, roomID, inviteeID)
-	if err != nil {
+	if existing, err := s.roomRepo.FindMemberAny(ctx, roomID, inviteeID); err == nil {
+		if existing.BannedAt != nil {
+			return nil, room.MemberBanned()
+		}
+		if existing.LeftAt == nil {
+			return nil, AlreadyRoomMember(nil)
+		}
+	} else if !errors.Is(err, room.ErrNotRoomMember) {
 		return nil, apperr.Internal("failed to check invitee membership", fmt.Errorf("check membership room %s user %s: %w", roomID, inviteeID, err))
-	}
-	if isMember {
-		return nil, AlreadyRoomMember(nil)
 	}
 
 	hasPending, err := s.repo.HasPendingInvite(ctx, roomID, inviteeID)
@@ -112,7 +132,20 @@ func (s *Service) SendInvite(ctx context.Context, roomID, inviterID, inviteeID u
 		InviteeID: inviteeID,
 		Status:    StatusPending,
 	}
-	if err := s.repo.Create(ctx, inv); err != nil {
+	err = s.repo.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.WithContext(ctx).Create(inv).Error; err != nil {
+			return err
+		}
+		return outbox.EnqueueTx(ctx, tx, outbox.EnqueueInput{
+			EventType:     "invite.received",
+			AggregateType: "invite",
+			AggregateID:   inv.ID,
+			RoomID:        &roomID,
+			ActorID:       &inviterID,
+			Payload:       map[string]any{"invite_id": inv.ID, "room_id": roomID, "invitee_id": inviteeID},
+		})
+	})
+	if err != nil {
 		if apperr.IsUniqueViolation(err) {
 			return nil, InviteAlreadyPending(fmt.Errorf("%w: %w", ErrInviteAlreadyPending, err))
 		}
@@ -151,8 +184,8 @@ func (s *Service) ListRoomInvites(ctx context.Context, roomID, actorID uuid.UUID
 		}
 		return nil, apperr.Internal("failed to verify room membership", fmt.Errorf("find member room %s user %s: %w", roomID, actorID, err))
 	}
-	if member.Role != room.RoleOwner {
-		return nil, room.NotRoomOwner(nil)
+	if member.Role.Power() < room.RoleAdmin.Power() {
+		return nil, room.InsufficientRole("only room owners and admins can list room invites")
 	}
 
 	clamped := ClampLimit(limit)
@@ -202,39 +235,47 @@ func (s *Service) AcceptInvite(ctx context.Context, inviteID, userID uuid.UUID) 
 	if inv.InviteeID != userID {
 		return nil, NotInviteRecipient()
 	}
-	if inv.Status != StatusPending {
-		return nil, InviteNotPending()
-	}
 
 	now := time.Now().UTC()
-	inv.Status = StatusAccepted
-	inv.RespondedAt = &now
-
-	member := &room.RoomMember{
-		RoomID:   inv.RoomID,
-		UserID:   userID,
-		Role:     room.RoleMember,
-		JoinedAt: now,
-	}
-
+	var updated *RoomInvite
 	err = s.repo.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := s.repo.UpdateTx(ctx, tx, inv); err != nil {
+		u, err := s.repo.TransitionPendingTx(ctx, tx, inviteID, StatusAccepted, now)
+		if err != nil {
 			return err
 		}
-		return s.roomRepo.AddMemberTx(ctx, tx, member)
+		if _, _, err := s.roomRepo.UpsertRejoinMemberTx(ctx, tx, u.RoomID, userID, room.RoleMember, now); err != nil {
+			return err
+		}
+		updated = u
+		return outbox.EnqueueTx(ctx, tx, outbox.EnqueueInput{
+			EventType:     "invite.accepted",
+			AggregateType: "invite",
+			AggregateID:   u.ID,
+			RoomID:        &u.RoomID,
+			ActorID:       &userID,
+			Payload:       map[string]any{"invite_id": u.ID, "room_id": u.RoomID, "user_id": userID},
+		})
 	})
 	if err != nil {
+		if errors.Is(err, ErrInviteNotPending) {
+			return nil, InviteNotPending()
+		}
+		if errors.Is(err, room.ErrMemberBanned) {
+			return nil, room.MemberBanned()
+		}
 		if apperr.IsUniqueViolation(err) {
 			return nil, AlreadyRoomMember(fmt.Errorf("%w: %w", ErrAlreadyRoomMember, err))
 		}
 		return nil, apperr.Internal("failed to accept invite", fmt.Errorf("accept invite %s user %s: %w", inviteID, userID, err))
 	}
 
-	resp := toInviteResponse(inv)
+	if s.invalidator != nil {
+		s.invalidator.InvalidateMemberCache(ctx, updated.RoomID, userID)
+	}
+	resp := toInviteResponse(updated)
 	if s.notifier != nil {
-		if memberIDs, err := s.roomRepo.ListMemberIDs(ctx, inv.RoomID); err == nil {
-			s.notifier.SendToUsers(memberIDs, realtime.NewEvent(realtime.EventInviteAccepted, resp))
-		}
+		s.notifier.SubscribeUserToRoom(userID, updated.RoomID)
+		s.notifier.SendToRoom(updated.RoomID, realtime.NewEvent(realtime.EventInviteAccepted, resp))
 	}
 	return &resp, nil
 }
@@ -259,14 +300,39 @@ func (s *Service) DeclineInvite(ctx context.Context, inviteID, userID uuid.UUID)
 	}
 
 	now := time.Now().UTC()
-	inv.Status = StatusDeclined
-	inv.RespondedAt = &now
-
-	if err := s.repo.Update(ctx, inv); err != nil {
+	var updated *RoomInvite
+	if db := s.repo.DB(); db == nil {
+		inv.Status = StatusDeclined
+		inv.RespondedAt = &now
+		if err := s.repo.Update(ctx, inv); err != nil {
+			return nil, apperr.Internal("failed to decline invite", fmt.Errorf("decline invite %s: %w", inviteID, err))
+		}
+		updated = inv
+	} else {
+		err = db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			u, err := s.repo.TransitionPendingTx(ctx, tx, inviteID, StatusDeclined, now)
+			if err != nil {
+				return err
+			}
+			updated = u
+			return outbox.EnqueueTx(ctx, tx, outbox.EnqueueInput{
+				EventType:     "invite.declined",
+				AggregateType: "invite",
+				AggregateID:   u.ID,
+				RoomID:        &u.RoomID,
+				ActorID:       &userID,
+				Payload:       map[string]any{"invite_id": u.ID, "room_id": u.RoomID, "user_id": userID},
+			})
+		})
+	}
+	if err != nil {
+		if errors.Is(err, ErrInviteNotPending) {
+			return nil, InviteNotPending()
+		}
 		return nil, apperr.Internal("failed to decline invite", fmt.Errorf("decline invite %s: %w", inviteID, err))
 	}
 
-	resp := toInviteResponse(inv)
+	resp := toInviteResponse(updated)
 	return &resp, nil
 }
 
@@ -290,21 +356,34 @@ func (s *Service) RevokeInvite(ctx context.Context, inviteID, actorID uuid.UUID)
 		}
 		return nil, apperr.Internal("failed to verify room membership", fmt.Errorf("find member room %s user %s: %w", inv.RoomID, actorID, err))
 	}
-	if member.Role != room.RoleOwner {
-		return nil, room.NotRoomOwner(nil)
-	}
-	if inv.Status != StatusPending {
-		return nil, InviteNotPending()
+	if member.Role.Power() < room.RoleAdmin.Power() {
+		return nil, room.InsufficientRole("only room owners and admins can revoke invites")
 	}
 
 	now := time.Now().UTC()
-	inv.Status = StatusRevoked
-	inv.RespondedAt = &now
-
-	if err := s.repo.Update(ctx, inv); err != nil {
+	var updated *RoomInvite
+	err = s.repo.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		u, err := s.repo.TransitionPendingTx(ctx, tx, inviteID, StatusRevoked, now)
+		if err != nil {
+			return err
+		}
+		updated = u
+		return outbox.EnqueueTx(ctx, tx, outbox.EnqueueInput{
+			EventType:     "invite.revoked",
+			AggregateType: "invite",
+			AggregateID:   u.ID,
+			RoomID:        &u.RoomID,
+			ActorID:       &actorID,
+			Payload:       map[string]any{"invite_id": u.ID, "room_id": u.RoomID, "actor_id": actorID},
+		})
+	})
+	if err != nil {
+		if errors.Is(err, ErrInviteNotPending) {
+			return nil, InviteNotPending()
+		}
 		return nil, apperr.Internal("failed to revoke invite", fmt.Errorf("revoke invite %s: %w", inviteID, err))
 	}
 
-	resp := toInviteResponse(inv)
+	resp := toInviteResponse(updated)
 	return &resp, nil
 }

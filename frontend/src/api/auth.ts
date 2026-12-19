@@ -1,4 +1,4 @@
-import type { AuthResponse, UpdateMeRequest, UserDTO } from '@/types/chat'
+import type { AuthResponse, UpdateMeRequest, UserDTO, WSTicketResponse } from '@/types/chat'
 import { apiRequest } from './client'
 
 export interface LoginPayload {
@@ -24,6 +24,20 @@ export function register(payload: RegisterPayload): Promise<AuthResponse> {
   return apiRequest<AuthResponse>('/auth/register', {
     method: 'POST',
     body: payload,
+  })
+}
+
+export function refreshSession(refreshToken: string): Promise<AuthResponse> {
+  return apiRequest<AuthResponse>('/auth/refresh', {
+    method: 'POST',
+    body: { refresh_token: refreshToken },
+    skipAuthRedirect: true,
+  })
+}
+
+export function issueWSTicket(): Promise<WSTicketResponse> {
+  return apiRequest<WSTicketResponse>('/auth/ws-ticket', {
+    method: 'POST',
   })
 }
 

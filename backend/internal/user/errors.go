@@ -7,6 +7,7 @@ const (
 	CodeUserAlreadyExists  = "USER_ALREADY_EXISTS"
 	CodeInvalidCredentials = "USER_INVALID_CREDENTIALS"
 	CodeInvalidUserUpdate  = "USER_INVALID_UPDATE"
+	CodeInvalidCursor      = "USER_INVALID_CURSOR"
 )
 
 func UserNotFound(cause error) *apperr.AppError {
@@ -32,4 +33,8 @@ func InvalidCredentials(cause error) *apperr.AppError {
 
 func InvalidUserUpdate(message string) *apperr.AppError {
 	return apperr.BadRequest(CodeInvalidUserUpdate, message, nil)
+}
+
+func InvalidCursor(cause error) *apperr.AppError {
+	return apperr.BadRequest(CodeInvalidCursor, "invalid before cursor UUID", cause)
 }

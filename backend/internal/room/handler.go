@@ -15,19 +15,6 @@ func NewHandler(service *Service) *Handler {
 	return &Handler{service: service}
 }
 
-// CreateDirect godoc
-//
-//	@Summary		Create (or get) a direct 1-on-1 room
-//	@Tags			rooms
-//	@Accept			json
-//	@Produce		json
-//	@Security		BearerAuth
-//	@Param			body	body		CreateDirectRoomRequest	true	"Target user"
-//	@Success		201		{object}	httpx.Response[RoomResponse]
-//	@Failure		400		{object}	httpx.ErrorResponse
-//	@Failure		401		{object}	httpx.ErrorResponse
-//	@Failure		404		{object}	httpx.ErrorResponse
-//	@Router			/api/v1/rooms/direct [post]
 func (h *Handler) CreateDirect(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
@@ -49,18 +36,6 @@ func (h *Handler) CreateDirect(c *gin.Context) {
 	httpx.Created(c, resp)
 }
 
-// CreateGroup godoc
-//
-//	@Summary		Create a group room
-//	@Tags			rooms
-//	@Accept			json
-//	@Produce		json
-//	@Security		BearerAuth
-//	@Param			body	body		CreateGroupRoomRequest	true	"Group details"
-//	@Success		201		{object}	httpx.Response[RoomResponse]
-//	@Failure		400		{object}	httpx.ErrorResponse
-//	@Failure		401		{object}	httpx.ErrorResponse
-//	@Router			/api/v1/rooms/group [post]
 func (h *Handler) CreateGroup(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
@@ -82,20 +57,6 @@ func (h *Handler) CreateGroup(c *gin.Context) {
 	httpx.Created(c, resp)
 }
 
-// ListMyRooms godoc
-//
-//	@Summary		List rooms of the current user
-//	@Tags			rooms
-//	@Produce		json
-//	@Security		BearerAuth
-//	@Param			before	query		string	false	"Cursor (UUID)"
-//	@Param			limit	query		int		false	"Page size (1-100)"
-//	@Param			q		query		string	false	"Filter by room name or direct-chat participant (case-insensitive substring)"
-//	@Param			type	query		string	false	"Filter by room type (all, direct, group)"	Enums(all, direct, group)	default(all)
-//	@Success		200		{object}	httpx.Response[httpx.CursorData[RoomResponse]]
-//	@Failure		400		{object}	httpx.ErrorResponse
-//	@Failure		401		{object}	httpx.ErrorResponse
-//	@Router			/api/v1/rooms [get]
 func (h *Handler) ListMyRooms(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
@@ -109,10 +70,10 @@ func (h *Handler) ListMyRooms(c *gin.Context) {
 		return
 	}
 
-	var beforeID *uuid.UUID
-	if query.Before != "" {
-		parsed := uuid.MustParse(query.Before)
-		beforeID = &parsed
+	beforeID, err := query.ParseBefore()
+	if err != nil {
+		_ = c.Error(InvalidCursor(err))
+		return
 	}
 
 	limit := query.Limit
@@ -137,19 +98,46 @@ func (h *Handler) ListMyRooms(c *gin.Context) {
 	})
 }
 
-// GetRoom godoc
-//
-//	@Summary		Get a room
-//	@Tags			rooms
-//	@Produce		json
-//	@Security		BearerAuth
-//	@Param			roomId	path		string	true	"Room ID (UUID)"
-//	@Success		200		{object}	httpx.Response[RoomResponse]
-//	@Failure		400		{object}	httpx.ErrorResponse
-//	@Failure		401		{object}	httpx.ErrorResponse
-//	@Failure		403		{object}	httpx.ErrorResponse
-//	@Failure		404		{object}	httpx.ErrorResponse
-//	@Router			/api/v1/rooms/{roomId} [get]
+func (h *Handler) DiscoverPublic(c *gin.Context) {
+	if _, ok := httpx.CurrentUserID(c); !ok {
+		_ = c.Error(auth.Unauthorized())
+		return
+	}
+
+	var query DiscoverRoomsQuery
+	if err := c.ShouldBindQuery(&query); err != nil {
+		_ = c.Error(err)
+		return
+	}
+
+	beforeID, err := query.ParseBefore()
+	if err != nil {
+		_ = c.Error(InvalidCursor(err))
+		return
+	}
+
+	limit := query.Limit
+	if limit == 0 {
+		limit = DefaultPageLimit
+	}
+
+	resp, err := h.service.DiscoverPublicRooms(c.Request.Context(), query.Q, beforeID, limit)
+	if err != nil {
+		_ = c.Error(err)
+		return
+	}
+
+	var nextCursor string
+	if resp.NextCursor != nil {
+		nextCursor = resp.NextCursor.String()
+	}
+	httpx.OK(c, httpx.CursorData[RoomResponse]{
+		Items:      resp.Rooms,
+		NextCursor: nextCursor,
+		HasMore:    resp.HasMore,
+	})
+}
+
 func (h *Handler) GetRoom(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
@@ -171,18 +159,73 @@ func (h *Handler) GetRoom(c *gin.Context) {
 	httpx.OK(c, resp)
 }
 
-// LeaveRoom godoc
-//
-//	@Summary		Leave a room
-//	@Tags			rooms
-//	@Produce		json
-//	@Security		BearerAuth
-//	@Param			roomId	path		string	true	"Room ID (UUID)"
-//	@Success		200		{object}	httpx.Response[map[string]bool]
-//	@Failure		400		{object}	httpx.ErrorResponse
-//	@Failure		401		{object}	httpx.ErrorResponse
-//	@Failure		404		{object}	httpx.ErrorResponse
-//	@Router			/api/v1/rooms/{roomId}/leave [post]
+func (h *Handler) UpdateRoom(c *gin.Context) {
+	actorID, ok := httpx.CurrentUserID(c)
+	if !ok {
+		_ = c.Error(auth.Unauthorized())
+		return
+	}
+	roomID, err := uuid.Parse(c.Param("roomId"))
+	if err != nil {
+		_ = c.Error(InvalidRoomID(err))
+		return
+	}
+	var req UpdateRoomRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		_ = c.Error(err)
+		return
+	}
+	resp, err := h.service.UpdateRoom(c.Request.Context(), roomID, actorID, req)
+	if err != nil {
+		_ = c.Error(err)
+		return
+	}
+	httpx.OK(c, resp)
+}
+
+func (h *Handler) UpdateRoomStatus(c *gin.Context) {
+	actorID, ok := httpx.CurrentUserID(c)
+	if !ok {
+		_ = c.Error(auth.Unauthorized())
+		return
+	}
+	roomID, err := uuid.Parse(c.Param("roomId"))
+	if err != nil {
+		_ = c.Error(InvalidRoomID(err))
+		return
+	}
+	var req UpdateRoomStatusRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		_ = c.Error(err)
+		return
+	}
+	resp, err := h.service.UpdateRoomStatus(c.Request.Context(), roomID, actorID, req.Status)
+	if err != nil {
+		_ = c.Error(err)
+		return
+	}
+	httpx.OK(c, resp)
+}
+
+func (h *Handler) JoinRoom(c *gin.Context) {
+	userID, ok := httpx.CurrentUserID(c)
+	if !ok {
+		_ = c.Error(auth.Unauthorized())
+		return
+	}
+	roomID, err := uuid.Parse(c.Param("roomId"))
+	if err != nil {
+		_ = c.Error(InvalidRoomID(err))
+		return
+	}
+	resp, err := h.service.JoinRoom(c.Request.Context(), roomID, userID)
+	if err != nil {
+		_ = c.Error(err)
+		return
+	}
+	httpx.OK(c, resp)
+}
+
 func (h *Handler) LeaveRoom(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
@@ -203,20 +246,117 @@ func (h *Handler) LeaveRoom(c *gin.Context) {
 	httpx.OK(c, gin.H{"left": true})
 }
 
-// RemoveMember godoc
-//
-//	@Summary		Remove a member from a room (owner only)
-//	@Tags			rooms
-//	@Produce		json
-//	@Security		BearerAuth
-//	@Param			roomId	path		string	true	"Room ID (UUID)"
-//	@Param			userId	path		string	true	"User ID (UUID)"
-//	@Success		200		{object}	httpx.Response[map[string]bool]
-//	@Failure		400		{object}	httpx.ErrorResponse
-//	@Failure		401		{object}	httpx.ErrorResponse
-//	@Failure		403		{object}	httpx.ErrorResponse
-//	@Failure		404		{object}	httpx.ErrorResponse
-//	@Router			/api/v1/rooms/{roomId}/members/{userId} [delete]
+func (h *Handler) UpdateMemberRole(c *gin.Context) {
+	actorID, ok := httpx.CurrentUserID(c)
+	if !ok {
+		_ = c.Error(auth.Unauthorized())
+		return
+	}
+	roomID, err := uuid.Parse(c.Param("roomId"))
+	if err != nil {
+		_ = c.Error(InvalidRoomID(err))
+		return
+	}
+	targetUserID, err := uuid.Parse(c.Param("userId"))
+	if err != nil {
+		_ = c.Error(InvalidUserID(err))
+		return
+	}
+	var req UpdateMemberRoleRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		_ = c.Error(err)
+		return
+	}
+	resp, err := h.service.UpdateMemberRole(c.Request.Context(), roomID, actorID, targetUserID, req.Role)
+	if err != nil {
+		_ = c.Error(err)
+		return
+	}
+	httpx.OK(c, resp)
+}
+
+func (h *Handler) MuteMember(c *gin.Context) {
+	actorID, ok := httpx.CurrentUserID(c)
+	if !ok {
+		_ = c.Error(auth.Unauthorized())
+		return
+	}
+	roomID, err := uuid.Parse(c.Param("roomId"))
+	if err != nil {
+		_ = c.Error(InvalidRoomID(err))
+		return
+	}
+	targetUserID, err := uuid.Parse(c.Param("userId"))
+	if err != nil {
+		_ = c.Error(InvalidUserID(err))
+		return
+	}
+	var req MuteMemberRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		_ = c.Error(err)
+		return
+	}
+	resp, err := h.service.MuteMember(c.Request.Context(), roomID, actorID, targetUserID, req.DurationSeconds)
+	if err != nil {
+		_ = c.Error(err)
+		return
+	}
+	httpx.OK(c, resp)
+}
+
+func (h *Handler) BanMember(c *gin.Context) {
+	actorID, ok := httpx.CurrentUserID(c)
+	if !ok {
+		_ = c.Error(auth.Unauthorized())
+		return
+	}
+	roomID, err := uuid.Parse(c.Param("roomId"))
+	if err != nil {
+		_ = c.Error(InvalidRoomID(err))
+		return
+	}
+	targetUserID, err := uuid.Parse(c.Param("userId"))
+	if err != nil {
+		_ = c.Error(InvalidUserID(err))
+		return
+	}
+	var req BanMemberRequest
+	if c.Request.ContentLength > 0 {
+		if err := c.ShouldBindJSON(&req); err != nil {
+			_ = c.Error(err)
+			return
+		}
+	}
+	if err := h.service.BanMember(c.Request.Context(), roomID, actorID, targetUserID, req.Reason); err != nil {
+		_ = c.Error(err)
+		return
+	}
+	httpx.OK(c, gin.H{"banned": true})
+}
+
+func (h *Handler) UnbanMember(c *gin.Context) {
+	actorID, ok := httpx.CurrentUserID(c)
+	if !ok {
+		_ = c.Error(auth.Unauthorized())
+		return
+	}
+	roomID, err := uuid.Parse(c.Param("roomId"))
+	if err != nil {
+		_ = c.Error(InvalidRoomID(err))
+		return
+	}
+	targetUserID, err := uuid.Parse(c.Param("userId"))
+	if err != nil {
+		_ = c.Error(InvalidUserID(err))
+		return
+	}
+	if err := h.service.UnbanMember(c.Request.Context(), roomID, actorID, targetUserID); err != nil {
+		_ = c.Error(err)
+		return
+	}
+	httpx.OK(c, gin.H{"unbanned": true})
+}
+
 func (h *Handler) RemoveMember(c *gin.Context) {
 	actorID, ok := httpx.CurrentUserID(c)
 	if !ok {
@@ -241,4 +381,52 @@ func (h *Handler) RemoveMember(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, gin.H{"removed": true})
+}
+
+func (h *Handler) MarkDelivered(c *gin.Context) {
+	userID, ok := httpx.CurrentUserID(c)
+	if !ok {
+		_ = c.Error(auth.Unauthorized())
+		return
+	}
+	roomID, err := uuid.Parse(c.Param("roomId"))
+	if err != nil {
+		_ = c.Error(InvalidRoomID(err))
+		return
+	}
+	var req UpdateReceiptRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		_ = c.Error(err)
+		return
+	}
+	resp, err := h.service.MarkDelivered(c.Request.Context(), roomID, userID, req.Seq)
+	if err != nil {
+		_ = c.Error(err)
+		return
+	}
+	httpx.OK(c, resp)
+}
+
+func (h *Handler) MarkRead(c *gin.Context) {
+	userID, ok := httpx.CurrentUserID(c)
+	if !ok {
+		_ = c.Error(auth.Unauthorized())
+		return
+	}
+	roomID, err := uuid.Parse(c.Param("roomId"))
+	if err != nil {
+		_ = c.Error(InvalidRoomID(err))
+		return
+	}
+	var req UpdateReceiptRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		_ = c.Error(err)
+		return
+	}
+	resp, err := h.service.MarkRead(c.Request.Context(), roomID, userID, req.Seq)
+	if err != nil {
+		_ = c.Error(err)
+		return
+	}
+	httpx.OK(c, resp)
 }
