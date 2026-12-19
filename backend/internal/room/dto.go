@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/Chheangseng/chat-system/backend/internal/platform/httpx"
+	"github.com/Chheangseng/chat-system/backend/internal/platform/msgdto"
 	"github.com/Chheangseng/chat-system/backend/internal/platform/optional"
 	"github.com/google/uuid"
 )
@@ -75,9 +76,10 @@ type RoomResponse struct {
 	Status        RoomStatus       `json:"status"`
 	Name          string           `json:"name,omitempty"`
 	Description   *string          `json:"description,omitempty"`
-	LastSeq       int64            `json:"last_seq"`
-	LastMessageAt *time.Time       `json:"last_message_at,omitempty"`
-	UnreadCount   int64            `json:"unread_count"`
+	LastSeq       int64                   `json:"last_seq"`
+	LastMessageAt *time.Time              `json:"last_message_at,omitempty"`
+	LastMessage   *msgdto.MessageResponse `json:"last_message,omitempty"`
+	UnreadCount   int64                   `json:"unread_count"`
 	MemberCount   int64            `json:"member_count,omitempty"`
 	CreatedBy     *uuid.UUID       `json:"created_by,omitempty"`
 	CreatedAt     time.Time        `json:"created_at"`

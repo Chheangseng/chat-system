@@ -123,6 +123,7 @@ export interface RoomDTO {
   description?: string
   last_seq?: number
   last_message_at?: string
+  last_message?: MessageDTO
   unread_count?: number
   member_count?: number
   created_by?: string

@@ -365,6 +365,7 @@ func (s *Service) ListMyRooms(ctx context.Context, userID uuid.UUID, search, roo
 	for i := range rows {
 		r := toRoomResponse(&rows[i].Room)
 		r.UnreadCount = rows[i].UnreadCount
+		r.LastMessage = rows[i].LastMessage
 		out = append(out, r)
 	}
 
@@ -438,6 +439,11 @@ func (s *Service) GetRoom(ctx context.Context, roomID, userID uuid.UUID) (*RoomR
 		unread = 0
 	}
 	resp.UnreadCount = unread
+	lastMsgs, err := s.repo.FindLastMessagesByRoomIDs(ctx, []uuid.UUID{roomID})
+	if err != nil {
+		return nil, apperr.Internal("failed to load last message", fmt.Errorf("find last message room %s: %w", roomID, err))
+	}
+	resp.LastMessage = lastMsgs[roomID]
 	return &resp, nil
 }
 

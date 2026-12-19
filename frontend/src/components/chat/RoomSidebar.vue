@@ -188,18 +188,31 @@ function userInitials(user: UserDTO): string {
           <User v-else-if="room.type === 'direct'" class="size-4 shrink-0 opacity-75" />
           <Hash v-else class="size-4 shrink-0 opacity-75" />
 
-          <span class="min-w-0 flex-1 truncate">{{ roomLabel(room, user.id, usersById) }}</span>
-
-          <Snowflake v-if="room.status === 'frozen'" class="size-3 shrink-0 opacity-75" aria-label="Frozen" />
-          <Archive v-else-if="room.status === 'archived'" class="size-3 shrink-0 opacity-75" aria-label="Archived" />
-
-          <Badge
-            v-if="room.unread_count && room.unread_count > 0 && room.id !== props.selectedRoomId"
-            variant="default"
-            class="h-4 min-w-4 shrink-0 rounded-full px-1 text-[10px] tabular-nums"
-          >
-            {{ room.unread_count > 99 ? '99+' : room.unread_count }}
-          </Badge>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5">
+              <span class="min-w-0 flex-1 truncate">{{ roomLabel(room, user.id, usersById) }}</span>
+              <Snowflake v-if="room.status === 'frozen'" class="size-3 shrink-0 opacity-75" aria-label="Frozen" />
+              <Archive v-else-if="room.status === 'archived'" class="size-3 shrink-0 opacity-75" aria-label="Archived" />
+              <Badge
+                v-if="room.unread_count && room.unread_count > 0 && room.id !== props.selectedRoomId"
+                variant="default"
+                class="h-4 min-w-4 shrink-0 rounded-full px-1 text-[10px] tabular-nums"
+              >
+                {{ room.unread_count > 99 ? '99+' : room.unread_count }}
+              </Badge>
+            </div>
+            <p
+              v-if="room.last_message?.content"
+              :class="
+                cn(
+                  'truncate text-xs font-normal',
+                  room.id === props.selectedRoomId ? 'text-primary-foreground/80' : 'text-muted-foreground',
+                )
+              "
+            >
+              {{ room.last_message.content }}
+            </p>
+          </div>
         </button>
 
         <Button

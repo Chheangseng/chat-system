@@ -5,6 +5,7 @@ import (
 
 	"github.com/Chheangseng/chat-system/backend/internal/attachment"
 	"github.com/Chheangseng/chat-system/backend/internal/platform/httpx"
+	"github.com/Chheangseng/chat-system/backend/internal/platform/msgdto"
 	"github.com/google/uuid"
 )
 
@@ -44,21 +45,10 @@ type ReactionSummary struct {
 }
 
 type MessageResponse struct {
-	ID          uuid.UUID                       `json:"id"`
-	RoomID      uuid.UUID                       `json:"room_id"`
-	SenderID    uuid.UUID                       `json:"sender_id"`
+	msgdto.MessageResponse
 	SenderName  string                          `json:"sender_name,omitempty"`
-	Seq         int64                           `json:"seq"`
-	ClientMsgID *string                         `json:"client_msg_id,omitempty"`
-	Kind        string                          `json:"kind"`
-	Content     string                          `json:"content"`
-	ReplyToID   *uuid.UUID                      `json:"reply_to_id,omitempty"`
-	MentionIDs  []uuid.UUID                     `json:"mention_ids,omitempty"`
 	Attachments []attachment.AttachmentResponse `json:"attachments,omitempty"`
 	Reactions   []ReactionSummary               `json:"reactions,omitempty"`
-	EditedAt    *time.Time                      `json:"edited_at,omitempty"`
-	CreatedAt   time.Time                       `json:"created_at"`
-	UpdatedAt   time.Time                       `json:"updated_at"`
 }
 
 type ListMessagesResponse struct {
@@ -85,22 +75,24 @@ func toMessageResponse(m *Message) MessageResponse {
 	if kind == "" {
 		kind = KindText
 	}
-	var mentions []uuid.UUID
+	var mentions msgdto.UUIDList
 	if len(m.MentionIDs) > 0 {
-		mentions = []uuid.UUID(m.MentionIDs)
+		mentions = m.MentionIDs
 	}
 	return MessageResponse{
-		ID:          m.ID,
-		RoomID:      m.RoomID,
-		SenderID:    m.SenderID,
-		Seq:         m.Seq,
-		ClientMsgID: m.ClientMsgID,
-		Kind:        kind,
-		Content:     m.Content,
-		ReplyToID:   m.ReplyToID,
-		MentionIDs:  mentions,
-		EditedAt:    editedAt,
-		CreatedAt:   m.CreatedAt.UTC(),
-		UpdatedAt:   m.UpdatedAt.UTC(),
+		MessageResponse: msgdto.MessageResponse{
+			ID:          m.ID,
+			RoomID:      m.RoomID,
+			SenderID:    m.SenderID,
+			Seq:         m.Seq,
+			ClientMsgID: m.ClientMsgID,
+			Kind:        kind,
+			Content:     m.Content,
+			ReplyToID:   m.ReplyToID,
+			MentionIDs:  mentions,
+			EditedAt:    editedAt,
+			CreatedAt:   m.CreatedAt.UTC(),
+			UpdatedAt:   m.UpdatedAt.UTC(),
+		},
 	}
 }
