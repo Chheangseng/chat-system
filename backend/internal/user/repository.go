@@ -23,6 +23,7 @@ type Repository interface {
 	ExistsByUsernameOrEmail(ctx context.Context, username, email string) (bool, error)
 	ExistsByUsernameOrEmailExcludingID(ctx context.Context, excludeID uuid.UUID, username, email *string) (bool, error)
 	ExistsByID(ctx context.Context, id uuid.UUID) (bool, error)
+	FindExistingIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]struct{}, error)
 	FindDisplayNamesByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]string, error)
 	List(ctx context.Context, search string, beforeID *uuid.UUID, limit int) ([]User, error)
 }
@@ -55,9 +56,10 @@ func (r *GormRepository) FindByID(ctx context.Context, id uuid.UUID) (*User, err
 }
 
 func (r *GormRepository) FindByIdentifier(ctx context.Context, identifier string) (*User, error) {
+	normalized := strings.ToLower(strings.TrimSpace(identifier))
 	var u User
 	if err := r.db.WithContext(ctx).
-		Where("email = ? OR username = ?", identifier, identifier).
+		Where("LOWER(email) = ? OR LOWER(username) = ?", normalized, normalized).
 		First(&u).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrUserNotFound
@@ -70,7 +72,10 @@ func (r *GormRepository) FindByIdentifier(ctx context.Context, identifier string
 func (r *GormRepository) ExistsByUsernameOrEmail(ctx context.Context, username, email string) (bool, error) {
 	var exists bool
 	err := r.db.WithContext(ctx).
-		Raw("SELECT EXISTS(SELECT 1 FROM users WHERE (username = ? OR email = ?) AND deleted_at IS NULL)", username, email).
+		Raw(
+			"SELECT EXISTS(SELECT 1 FROM users WHERE (LOWER(username) = LOWER(?) OR LOWER(email) = LOWER(?)) AND deleted_at IS NULL)",
+			username, email,
+		).
 		Scan(&exists).Error
 	return exists, err
 }
@@ -82,11 +87,11 @@ func (r *GormRepository) ExistsByUsernameOrEmailExcludingID(ctx context.Context,
 	query := r.db.WithContext(ctx).Model(&User{}).Where("id <> ?", excludeID)
 	switch {
 	case username != nil && email != nil:
-		query = query.Where("(username = ? OR email = ?)", *username, *email)
+		query = query.Where("(LOWER(username) = LOWER(?) OR LOWER(email) = LOWER(?))", *username, *email)
 	case username != nil:
-		query = query.Where("username = ?", *username)
+		query = query.Where("LOWER(username) = LOWER(?)", *username)
 	default:
-		query = query.Where("email = ?", *email)
+		query = query.Where("LOWER(email) = LOWER(?)", *email)
 	}
 	var count int64
 	if err := query.Limit(1).Count(&count).Error; err != nil {
@@ -101,6 +106,25 @@ func (r *GormRepository) ExistsByID(ctx context.Context, id uuid.UUID) (bool, er
 		Raw("SELECT EXISTS(SELECT 1 FROM users WHERE id = ? AND deleted_at IS NULL)", id).
 		Scan(&exists).Error
 	return exists, err
+}
+
+// FindExistingIDs checks a batch of user IDs in a single indexed query (eliminates N+1 checks).
+func (r *GormRepository) FindExistingIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]struct{}, error) {
+	result := make(map[uuid.UUID]struct{}, len(ids))
+	if len(ids) == 0 {
+		return result, nil
+	}
+	var found []uuid.UUID
+	if err := r.db.WithContext(ctx).
+		Model(&User{}).
+		Where("id IN ? AND deleted_at IS NULL", ids).
+		Pluck("id", &found).Error; err != nil {
+		return nil, err
+	}
+	for _, id := range found {
+		result[id] = struct{}{}
+	}
+	return result, nil
 }
 
 func (r *GormRepository) FindDisplayNamesByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]string, error) {
@@ -132,11 +156,11 @@ func (r *GormRepository) FindDisplayNamesByIDs(ctx context.Context, ids []uuid.U
 
 func (r *GormRepository) List(ctx context.Context, search string, beforeID *uuid.UUID, limit int) ([]User, error) {
 	var users []User
-	query := r.db.WithContext(ctx).Model(&User{}).Select("id", "name", "email", "created_at")
+	query := r.db.WithContext(ctx).Model(&User{}).Select("id", "username", "name", "email", "created_at")
 	if search != "" {
 		escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(search)
 		pattern := "%" + escaped + "%"
-		query = query.Where("(name ILIKE ? ESCAPE '\\' OR email ILIKE ? ESCAPE '\\')", pattern, pattern)
+		query = query.Where("(COALESCE(name, '') || ' ' || username || ' ' || email) ILIKE ? ESCAPE '\\'", pattern)
 	}
 	if beforeID != nil && *beforeID != uuid.Nil {
 		query = query.Where("id < ?", *beforeID)

@@ -1,7 +1,25 @@
 <script setup lang="ts">
 import type { PublicUserDTO, RoomDTO, RoomFilterType, UserDTO } from '@/types/chat'
-import { Copy, Hash, Loader2, LogOut, MessageCircle, Pencil, Plus, RefreshCw, Search, User, Users, X } from 'lucide-vue-next'
+import {
+  Archive,
+  Compass,
+  Copy,
+  Globe,
+  Hash,
+  Loader2,
+  LogOut,
+  MessageCircle,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  Snowflake,
+  User,
+  Users,
+  X,
+} from 'lucide-vue-next'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -31,6 +49,7 @@ const emit = defineEmits<{
   'select': [roomId: string]
   'new-group': []
   'new-direct': []
+  'discover': []
   'invite-accepted': [roomId: string]
   'refresh': []
   'load-more': []
@@ -41,7 +60,7 @@ const emit = defineEmits<{
 const searchQuery = defineModel<string>('searchQuery', { default: '' })
 const roomType = defineModel<RoomFilterType>('roomType', { default: 'all' })
 
-const roomTypeOptions: { value: RoomFilterType, label: string }[] = [
+const roomTypeOptions: { value: RoomFilterType; label: string }[] = [
   { value: 'all', label: 'All' },
   { value: 'direct', label: 'Direct' },
   { value: 'group', label: 'Group' },
@@ -72,13 +91,11 @@ function userInitials(user: UserDTO): string {
       <span class="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
         Conversations
       </span>
-      <div class="flex items-center gap-1">
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Refresh rooms"
-          @click="emit('refresh')"
-        >
+      <div class="flex items-center gap-0.5">
+        <Button variant="ghost" size="icon-sm" aria-label="Discover public rooms" title="Discover public rooms" @click="emit('discover')">
+          <Compass class="size-3.5" />
+        </Button>
+        <Button variant="ghost" size="icon-sm" aria-label="Refresh rooms" @click="emit('refresh')">
           <RefreshCw class="size-3.5" />
         </Button>
         <DropdownMenu>
@@ -94,6 +111,9 @@ function userInitials(user: UserDTO): string {
             <DropdownMenuItem @select="emit('new-direct')">
               <MessageCircle /> New direct message
             </DropdownMenuItem>
+            <DropdownMenuItem @select="emit('discover')">
+              <Compass /> Discover public rooms
+            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
@@ -105,12 +125,7 @@ function userInitials(user: UserDTO): string {
     <div class="space-y-2 border-b px-2.5 py-2">
       <div class="relative">
         <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          v-model="searchQuery"
-          class="h-8 pr-7 pl-8 text-xs"
-          placeholder="Search rooms…"
-          aria-label="Search rooms"
-        />
+        <Input v-model="searchQuery" class="h-8 pr-7 pl-8 text-xs" placeholder="Search rooms…" aria-label="Search rooms" />
         <button
           v-if="searchQuery"
           type="button"
@@ -130,9 +145,7 @@ function userInitials(user: UserDTO): string {
           :class="
             cn(
               'cursor-pointer rounded-sm px-2 py-1 text-[11px] font-medium transition-colors',
-              roomType === option.value
-                ? 'bg-background text-foreground shadow-xs'
-                : 'text-muted-foreground hover:text-foreground',
+              roomType === option.value ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground',
             )
           "
           @click="roomType = option.value"
@@ -148,22 +161,11 @@ function userInitials(user: UserDTO): string {
         <Skeleton v-for="n in 5" :key="n" class="h-10 w-full rounded-lg" />
       </div>
 
-      <div
-        v-else-if="rooms.length === 0"
-        class="p-4 text-center text-xs text-muted-foreground"
-      >
-        <template v-if="searchQuery.trim()">
-          No rooms match "{{ searchQuery.trim() }}".
-        </template>
-        <template v-else-if="roomType === 'direct'">
-          No direct messages yet.
-        </template>
-        <template v-else-if="roomType === 'group'">
-          No group rooms yet.
-        </template>
-        <template v-else>
-          No rooms yet. Click <strong>+</strong> above to start a group or a direct message.
-        </template>
+      <div v-else-if="rooms.length === 0" class="p-4 text-center text-xs text-muted-foreground">
+        <template v-if="searchQuery.trim()">No rooms match "{{ searchQuery.trim() }}".</template>
+        <template v-else-if="roomType === 'direct'">No direct messages yet.</template>
+        <template v-else-if="roomType === 'group'">No group rooms yet.</template>
+        <template v-else>No rooms yet. Click <strong>+</strong> to create one or browse public rooms.</template>
       </div>
 
       <nav v-else class="space-y-0.5 p-2" aria-label="Rooms">
@@ -173,7 +175,7 @@ function userInitials(user: UserDTO): string {
           type="button"
           :class="
             cn(
-              'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition-colors cursor-pointer',
+              'flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors cursor-pointer',
               room.id === props.selectedRoomId
                 ? 'bg-primary text-primary-foreground font-medium'
                 : 'text-foreground hover:bg-accent',
@@ -181,10 +183,23 @@ function userInitials(user: UserDTO): string {
           "
           @click="emit('select', room.id)"
         >
-          <Users v-if="room.type === 'group'" class="size-4 shrink-0 opacity-75" />
+          <Globe v-if="room.type === 'group' && room.visibility === 'public'" class="size-4 shrink-0 opacity-75" />
+          <Users v-else-if="room.type === 'group'" class="size-4 shrink-0 opacity-75" />
           <User v-else-if="room.type === 'direct'" class="size-4 shrink-0 opacity-75" />
           <Hash v-else class="size-4 shrink-0 opacity-75" />
-          <span class="truncate">{{ roomLabel(room, user.id, usersById) }}</span>
+
+          <span class="min-w-0 flex-1 truncate">{{ roomLabel(room, user.id, usersById) }}</span>
+
+          <Snowflake v-if="room.status === 'frozen'" class="size-3 shrink-0 opacity-75" aria-label="Frozen" />
+          <Archive v-else-if="room.status === 'archived'" class="size-3 shrink-0 opacity-75" aria-label="Archived" />
+
+          <Badge
+            v-if="room.unread_count && room.unread_count > 0 && room.id !== props.selectedRoomId"
+            variant="default"
+            class="h-4 min-w-4 shrink-0 rounded-full px-1 text-[10px] tabular-nums"
+          >
+            {{ room.unread_count > 99 ? '99+' : room.unread_count }}
+          </Badge>
         </button>
 
         <Button
@@ -213,30 +228,13 @@ function userInitials(user: UserDTO): string {
         </div>
       </div>
       <div class="flex items-center">
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Edit profile"
-          title="Edit profile"
-          @click="emit('edit-profile')"
-        >
+        <Button variant="ghost" size="icon-sm" aria-label="Edit profile" title="Edit profile" @click="emit('edit-profile')">
           <Pencil class="size-3.5" />
         </Button>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Copy my user ID"
-          title="Copy my user ID"
-          @click="copyMyId"
-        >
+        <Button variant="ghost" size="icon-sm" aria-label="Copy my user ID" title="Copy my user ID" @click="copyMyId">
           <Copy class="size-3.5" />
         </Button>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Sign out"
-          @click="emit('logout')"
-        >
+        <Button variant="ghost" size="icon-sm" aria-label="Sign out" @click="emit('logout')">
           <LogOut class="size-3.5" />
         </Button>
       </div>

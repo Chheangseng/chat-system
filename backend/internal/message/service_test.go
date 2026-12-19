@@ -14,6 +14,7 @@ import (
 	"github.com/Chheangseng/chat-system/backend/internal/room"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 type stubMembership struct {
@@ -37,6 +38,8 @@ type stubMessageRepo struct {
 	gotLimit  int
 }
 
+func (s *stubMessageRepo) DB() *gorm.DB { return nil }
+
 func (s *stubMessageRepo) ListByRoomCursor(_ context.Context, _ uuid.UUID, search string, _ *uuid.UUID, limit int) ([]Message, error) {
 	s.gotSearch = search
 	s.gotLimit = limit
@@ -45,6 +48,10 @@ func (s *stubMessageRepo) ListByRoomCursor(_ context.Context, _ uuid.UUID, searc
 
 func (s *stubMessageRepo) FindByID(_ context.Context, _, _ uuid.UUID) (*Message, error) {
 	return s.msg, nil
+}
+
+func (s *stubMessageRepo) ListReactionsByMessageIDs(_ context.Context, _ []uuid.UUID) (map[uuid.UUID][]ReactionSummary, error) {
+	return map[uuid.UUID][]ReactionSummary{}, nil
 }
 
 func (s *stubMessageRepo) SoftDelete(_ context.Context, _, _ uuid.UUID) error {

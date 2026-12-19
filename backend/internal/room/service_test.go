@@ -53,13 +53,13 @@ func TestRoomClampLimit(t *testing.T) {
 
 type stubRoomRepo struct {
 	Repository
-	rooms       []Room
+	rooms       []RoomWithUnread
 	gotSearch   string
 	gotRoomType string
 	gotLimit    int
 }
 
-func (s *stubRoomRepo) ListByUserID(_ context.Context, _ uuid.UUID, search, roomType string, _ *uuid.UUID, limit int) ([]Room, error) {
+func (s *stubRoomRepo) ListByUserID(_ context.Context, _ uuid.UUID, search, roomType string, _ *uuid.UUID, limit int) ([]RoomWithUnread, error) {
 	s.gotSearch = search
 	s.gotRoomType = roomType
 	s.gotLimit = limit
@@ -68,8 +68,8 @@ func (s *stubRoomRepo) ListByUserID(_ context.Context, _ uuid.UUID, search, room
 
 func TestListMyRoomsPassesTrimmedSearch(t *testing.T) {
 	repo := &stubRoomRepo{
-		rooms: []Room{
-			{Type: RoomTypeGroup, Name: "Engineering"},
+		rooms: []RoomWithUnread{
+			{Room: Room{Type: RoomTypeGroup, Name: "Engineering"}, UnreadCount: 3},
 		},
 	}
 	repo.rooms[0].ID = uuid.Must(uuid.NewV7())

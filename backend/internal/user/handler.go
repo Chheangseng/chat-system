@@ -1,6 +1,8 @@
 package user
 
 import (
+	"strings"
+
 	"github.com/Chheangseng/chat-system/backend/internal/platform/auth"
 	"github.com/Chheangseng/chat-system/backend/internal/platform/httpx"
 	"github.com/gin-gonic/gin"
@@ -15,17 +17,6 @@ func NewHandler(service *Service) *Handler {
 	return &Handler{service: service}
 }
 
-// Register godoc
-//
-//	@Summary		Register a new user
-//	@Tags			auth
-//	@Accept			json
-//	@Produce		json
-//	@Param			body	body		RegisterRequest	true	"Registration payload"
-//	@Success		201		{object}	httpx.Response[AuthResponse]
-//	@Failure		400		{object}	httpx.ErrorResponse
-//	@Failure		409		{object}	httpx.ErrorResponse
-//	@Router			/api/v1/auth/register [post]
 func (h *Handler) Register(c *gin.Context) {
 	var req RegisterRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -42,17 +33,6 @@ func (h *Handler) Register(c *gin.Context) {
 	httpx.Created(c, resp)
 }
 
-// Login godoc
-//
-//	@Summary		Log in
-//	@Tags			auth
-//	@Accept			json
-//	@Produce		json
-//	@Param			body	body		LoginRequest	true	"Login payload"
-//	@Success		200		{object}	httpx.Response[AuthResponse]
-//	@Failure		400		{object}	httpx.ErrorResponse
-//	@Failure		401		{object}	httpx.ErrorResponse
-//	@Router			/api/v1/auth/login [post]
 func (h *Handler) Login(c *gin.Context) {
 	var req LoginRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -69,15 +49,22 @@ func (h *Handler) Login(c *gin.Context) {
 	httpx.OK(c, resp)
 }
 
-// Me godoc
-//
-//	@Summary		Get current user
-//	@Tags			users
-//	@Produce		json
-//	@Security		BearerAuth
-//	@Success		200	{object}	httpx.Response[UserResponse]
-//	@Failure		401	{object}	httpx.ErrorResponse
-//	@Router			/api/v1/users/me [get]
+func (h *Handler) Refresh(c *gin.Context) {
+	var req RefreshTokenRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		_ = c.Error(err)
+		return
+	}
+
+	resp, err := h.service.Refresh(c.Request.Context(), req.RefreshToken)
+	if err != nil {
+		_ = c.Error(err)
+		return
+	}
+
+	httpx.OK(c, resp)
+}
+
 func (h *Handler) Me(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
@@ -94,19 +81,6 @@ func (h *Handler) Me(c *gin.Context) {
 	httpx.OK(c, resp)
 }
 
-// UpdateMe godoc
-//
-//	@Summary		Update current user profile
-//	@Tags			users
-//	@Accept			json
-//	@Produce		json
-//	@Security		BearerAuth
-//	@Param			body	body		UpdateMeRequest	true	"Profile fields to update"
-//	@Success		200		{object}	httpx.Response[UserResponse]
-//	@Failure		400		{object}	httpx.ErrorResponse
-//	@Failure		401		{object}	httpx.ErrorResponse
-//	@Failure		409		{object}	httpx.ErrorResponse
-//	@Router			/api/v1/users/me [patch]
 func (h *Handler) UpdateMe(c *gin.Context) {
 	userID, ok := httpx.CurrentUserID(c)
 	if !ok {
@@ -129,19 +103,6 @@ func (h *Handler) UpdateMe(c *gin.Context) {
 	httpx.OK(c, resp)
 }
 
-// ListUsers godoc
-//
-//	@Summary		List users with cursor pagination
-//	@Tags			users
-//	@Produce		json
-//	@Security		BearerAuth
-//	@Param			before	query		string	false	"Cursor (UUID)"
-//	@Param			limit	query		int		false	"Page size (1-100)"
-//	@Param			q		query		string	false	"Filter by name or email (case-insensitive substring)"
-//	@Success		200		{object}	httpx.Response[httpx.CursorData[PublicUserResponse]]
-//	@Failure		400		{object}	httpx.ErrorResponse
-//	@Failure		401		{object}	httpx.ErrorResponse
-//	@Router			/api/v1/users [get]
 func (h *Handler) ListUsers(c *gin.Context) {
 	if _, ok := httpx.CurrentUserID(c); !ok {
 		_ = c.Error(auth.Unauthorized())
@@ -154,10 +115,10 @@ func (h *Handler) ListUsers(c *gin.Context) {
 		return
 	}
 
-	var beforeID *uuid.UUID
-	if query.Before != "" {
-		parsed := uuid.MustParse(query.Before)
-		beforeID = &parsed
+	beforeID, err := query.ParseBefore()
+	if err != nil {
+		_ = c.Error(InvalidCursor(err))
+		return
 	}
 
 	limit := query.Limit
@@ -180,4 +141,38 @@ func (h *Handler) ListUsers(c *gin.Context) {
 		NextCursor: nextCursor,
 		HasMore:    resp.HasMore,
 	})
+}
+
+func (h *Handler) GetPresence(c *gin.Context) {
+	if _, ok := httpx.CurrentUserID(c); !ok {
+		_ = c.Error(auth.Unauthorized())
+		return
+	}
+
+	raw := strings.TrimSpace(c.Query("ids"))
+	if raw == "" {
+		httpx.OK(c, gin.H{"online": map[string]bool{}})
+		return
+	}
+	parts := strings.Split(raw, ",")
+	if len(parts) > 100 {
+		parts = parts[:100]
+	}
+	ids := make([]uuid.UUID, 0, len(parts))
+	for _, p := range parts {
+		if id, err := uuid.Parse(strings.TrimSpace(p)); err == nil {
+			ids = append(ids, id)
+		}
+	}
+
+	online, err := h.service.GetPresence(c.Request.Context(), ids)
+	if err != nil {
+		_ = c.Error(err)
+		return
+	}
+	out := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		out[id.String()] = online[id]
+	}
+	httpx.OK(c, gin.H{"online": out})
 }

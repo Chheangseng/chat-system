@@ -60,14 +60,14 @@ func TestSendInviteGuards(t *testing.T) {
 		}
 	})
 
-	t.Run("non-owner cannot invite", func(t *testing.T) {
+	t.Run("member cannot invite", func(t *testing.T) {
 		rm := &room.Room{Type: room.RoomTypeGroup}
 		rRepo := &stubRoomRepo{rm: rm, member: &room.RoomMember{UserID: memberID, Role: room.RoleMember}}
 		svc := NewService(nil, rRepo, stubUserChecker{exists: true}, nil)
 
 		_, err := svc.SendInvite(context.Background(), roomID, memberID, thirdID)
-		if !errors.Is(err, room.ErrNotRoomOwner) {
-			t.Fatalf("expected room.ErrNotRoomOwner, got %v", err)
+		if !errors.Is(err, room.ErrInsufficientRole) {
+			t.Fatalf("expected room.ErrInsufficientRole, got %v", err)
 		}
 	})
 

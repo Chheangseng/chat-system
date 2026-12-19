@@ -50,10 +50,25 @@ func translateError(c *gin.Context, err error) (int, Response[any]) {
 				Meta:    meta,
 			}
 		}
+		var detail *ErrorDetail
+		if appErr.Details != nil {
+			detail = &ErrorDetail{Details: appErr.Details}
+		}
 		return appErr.HTTPStatus, Response[any]{
 			Success: false,
 			Code:    appErr.Code,
 			Message: appErr.Message,
+			Error:   detail,
+			Meta:    meta,
+		}
+	}
+
+	var maxBytesErr *http.MaxBytesError
+	if errors.As(err, &maxBytesErr) {
+		return http.StatusRequestEntityTooLarge, Response[any]{
+			Success: false,
+			Code:    "PAYLOAD_TOO_LARGE",
+			Message: fmt.Sprintf("request body exceeds limit of %d bytes", maxBytesErr.Limit),
 			Meta:    meta,
 		}
 	}

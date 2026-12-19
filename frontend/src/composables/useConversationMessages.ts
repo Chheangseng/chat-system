@@ -1,10 +1,17 @@
 import type { InfiniteData } from '@tanstack/vue-query'
 import type { MaybeRefOrGetter } from 'vue'
 import type { CursorData } from '@/types/api'
-import type { ChatMessage, MessageDTO } from '@/types/chat'
+import type { AttachmentDTO, ChatMessage, MessageDTO, ReactionSummary } from '@/types/chat'
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/vue-query'
 import { computed, onScopeDispose, ref, toValue, watch } from 'vue'
-import { deleteMessage, fetchMessages, sendMessage, updateMessage } from '@/api/messages'
+import {
+  addReaction,
+  deleteMessage,
+  fetchMessages,
+  removeReaction,
+  sendMessage,
+  updateMessage,
+} from '@/api/messages'
 
 export type MessagesPage = CursorData<ChatMessage>
 export type MessagesInfiniteData = InfiniteData<MessagesPage, string | undefined>
@@ -91,6 +98,16 @@ export function useConversationMessages(
     return ordered
   })
 
+  const latestSeq = computed<number>(() => {
+    let max = 0
+    for (const m of messages.value) {
+      if (m.seq && m.seq > max) {
+        max = m.seq
+      }
+    }
+    return max
+  })
+
   function appendIncomingMessage(incoming: ChatMessage): void {
     const id = toValue(conversationId)
     if (!id || incoming.room_id !== id) {
@@ -112,12 +129,12 @@ export function useConversationMessages(
           }
         }
 
-        // Check if message already exists (by server id or optimistic clientId) and update in place.
         let replaced = false
         const updatedPages = existing.pages.map((page) => {
           const idx = page.items.findIndex(
             item =>
               item.id === normalized.id
+              || (normalized.client_msg_id !== undefined && item.clientId === normalized.client_msg_id)
               || (normalized.clientId !== undefined && item.clientId === normalized.clientId),
           )
           if (idx === -1) {
@@ -133,7 +150,6 @@ export function useConversationMessages(
           return { ...existing, pages: updatedPages }
         }
 
-        // Prepend to page 0 (newest-first storage) so it renders at the bottom chronologically.
         const [firstPage, ...restPages] = existing.pages
         if (!firstPage) {
           return existing
@@ -174,6 +190,10 @@ export function useConversationMessages(
     )
   }
 
+  function updateReactionsInCache(messageId: string, reactions: ReactionSummary[]): void {
+    updateMessageInCache(messageId, item => ({ ...item, reactions }))
+  }
+
   function removeMessageFromCache(messageId: string): void {
     const id = toValue(conversationId)
     if (!id) {
@@ -202,8 +222,10 @@ export function useConversationMessages(
   return {
     ...query,
     messages,
+    latestSeq,
     appendIncomingMessage,
     updateMessageInCache,
+    updateReactionsInCache,
     removeMessageFromCache,
   }
 }
@@ -211,6 +233,8 @@ export function useConversationMessages(
 export interface SendMessageVariables {
   content: string
   retryClientId?: string
+  replyToId?: string
+  attachments?: AttachmentDTO[]
 }
 
 interface SendMessageContext {
@@ -225,14 +249,18 @@ export function useSendMessage(
   const queryClient = useQueryClient()
 
   return useMutation<MessageDTO, Error, SendMessageVariables, SendMessageContext>({
-    mutationFn: async ({ content }) => {
+    mutationFn: async ({ content, replyToId, attachments }, _ctx) => {
       const targetConversationId = toValue(conversationId)
+      const clientMsgId = `c-${crypto.randomUUID()}`
       return sendMessage({
         conversationId: targetConversationId,
         content: content.trim(),
+        clientMsgId,
+        replyToId,
+        attachmentIds: attachments?.map(a => a.id),
       })
     },
-    onMutate: async ({ content, retryClientId }) => {
+    onMutate: async ({ content, retryClientId, replyToId, attachments }) => {
       const targetConversationId = toValue(conversationId)
       const senderId = toValue(currentUserId)
       const queryKey = messageKeys.conversation(targetConversationId)
@@ -246,6 +274,8 @@ export function useSendMessage(
         room_id: targetConversationId,
         sender_id: senderId,
         content: content.trim(),
+        reply_to_id: replyToId,
+        attachments,
         created_at: new Date().toISOString(),
         status: 'sending',
       }
@@ -258,7 +288,6 @@ export function useSendMessage(
           }
         }
 
-        // If retrying a failed optimistic message, flip its status back to 'sending' in place.
         if (retryClientId) {
           return {
             ...existing,
@@ -306,7 +335,6 @@ export function useSendMessage(
           }
         }
 
-        // Handle race where WebSocket already inserted the confirmed server message.
         const alreadyHasServerId = existing.pages.some(page =>
           page.items.some(item => item.id === confirmedMsg.id),
         )
@@ -384,7 +412,7 @@ export function useUpdateMessage(conversationId: MaybeRefOrGetter<string>) {
             ...page,
             items: page.items.map(item =>
               item.id === messageId
-                ? { ...item, content: trimmed, updated_at: now }
+                ? { ...item, content: trimmed, edited_at: now, updated_at: now }
                 : item,
             ),
           })),
@@ -449,6 +477,41 @@ export function useDeleteMessage(conversationId: MaybeRefOrGetter<string>) {
             pages: existing.pages.map(page => ({
               ...page,
               items: page.items.filter(item => item.id !== messageId),
+            })),
+          }
+        },
+      )
+    },
+  })
+}
+
+export function useToggleReaction(conversationId: MaybeRefOrGetter<string>) {
+  const queryClient = useQueryClient()
+
+  return useMutation<
+    { reactions: ReactionSummary[] },
+    Error,
+    { messageId: string; emoji: string; hasReacted: boolean }
+  >({
+    mutationFn: ({ messageId, emoji, hasReacted }) =>
+      hasReacted
+        ? removeReaction(toValue(conversationId), messageId, emoji)
+        : addReaction(toValue(conversationId), messageId, emoji),
+    onSuccess: (res, { messageId }) => {
+      const id = toValue(conversationId)
+      queryClient.setQueryData<MessagesInfiniteData>(
+        messageKeys.conversation(id),
+        (existing) => {
+          if (!existing) {
+            return existing
+          }
+          return {
+            ...existing,
+            pages: existing.pages.map(page => ({
+              ...page,
+              items: page.items.map(item =>
+                item.id === messageId ? { ...item, reactions: res.reactions ?? [] } : item,
+              ),
             })),
           }
         },

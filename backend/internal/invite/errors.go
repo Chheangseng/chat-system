@@ -12,6 +12,7 @@ const (
 	CodeDirectRoomInviteDenied = "INVITE_DIRECT_ROOM_DENIED"
 	CodeInviteeNotFound        = "INVITE_INVITEE_NOT_FOUND"
 	CodeInvalidInviteID        = "INVITE_INVALID_ID"
+	CodeInvalidCursor          = "INVITE_INVALID_CURSOR"
 )
 
 func InviteNotFound(cause error) *apperr.AppError {
@@ -60,4 +61,8 @@ func InviteeNotFound(cause error) *apperr.AppError {
 
 func InvalidInviteID(cause error) *apperr.AppError {
 	return apperr.BadRequest(CodeInvalidInviteID, "invalid inviteId", cause)
+}
+
+func InvalidCursor(cause error) *apperr.AppError {
+	return apperr.BadRequest(CodeInvalidCursor, "invalid before cursor UUID", cause)
 }
